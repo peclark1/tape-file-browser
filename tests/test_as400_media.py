@@ -107,6 +107,24 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(sidecar.read_text(), data)
         self.assertFalse(Path(f"{sidecar}.takeover").exists())
 
+    @unittest.skipUnless(shutil.which("qemu-img") and os.environ.get("SOLSTICE_DASD_READER"),
+                         "native helper and qemu-img required")
+    def test_native_qcow_preserves_non_512_aligned_final_sector(self):
+        raw = self.root / "unaligned.raw"
+        size = 3 * 520
+        sentinel = b"LASTBYTE"
+        raw.write_bytes(bytes(size - len(sentinel)) + sentinel + bytes(2048 - size))
+        qcow = self.root / "unaligned.qcow2"
+        subprocess.run(["qemu-img", "convert", "-f", "raw", "-O", "qcow2", raw, qcow], check=True)
+        with qcow.open("r+b") as handle:
+            handle.seek(24)
+            handle.write(size.to_bytes(8, "big"))
+        before = qcow.read_bytes()
+        with DiskSet([DiskSpec("1", qcow)], native_reader=os.environ["SOLSTICE_DASD_READER"]) as disks:
+            self.assertEqual(disks.sector_count, 3)
+            self.assertEqual(disks.read_sector(2).data[-8:], sentinel)
+        self.assertEqual(qcow.read_bytes(), before)
+
     def test_metadata_only_mode_preserves_geometry(self):
         with DiskSet([DiskSpec("1", self.disk1)], semantic=False) as disks:
             self.assertEqual(disks.units[0].sector_count, 8192)

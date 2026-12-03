@@ -19,7 +19,7 @@ def _load_qaosss14_anchor_records(image, inventory, segments):
                 segments,
             )
             record_set = image.read_data_space_records(storage)
-        except Exception:
+        except (OSError, ValueError):
             record_set = None
         if (
             record_set is None
@@ -112,7 +112,7 @@ def _match_qdoc_anchor_record(image, obj, records, key_index=None):
 
     try:
         data = image.read_segment_bytes(obj.segment)
-    except Exception as exc:
+    except (OSError, ValueError) as exc:
         return None, f"could not read QDOC object: {exc}"
 
     key_index = key_index or _qaosss14_key_index(records)

@@ -4135,6 +4135,8 @@ class DASDImage:
         with self._open() as handle:
             for extent in segment.extents:
                 for page_index in range(extent.pages):
+                    if page_index % 8192 == 0:
+                        self._checkpoint()
                     lba = extent.start_lba + page_index
                     handle.seek(lba * SECTOR_SIZE + HEADER_SIZE)
                     page = handle.read(PAGE_SIZE)

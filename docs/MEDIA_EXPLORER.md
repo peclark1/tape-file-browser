@@ -35,7 +35,8 @@ the reader takes the stale takeover reservation.
 
 `progress(message, percent)` receives a percentage or `None` for an
 indeterminate stage. `cancelled()` is polled during indexing and content
-operations. A cancellation raises `Cancelled`. Callers should put the session
+operations. A large source preview is capped at 5,000 saved entries; export
+reads the supported member content separately. A cancellation raises `Cancelled`. Callers should put the session
 behind a single worker and close it through its context manager. The session
 holds its read-only descriptors, source fingerprints and disk reservations
 until it is closed.
@@ -82,7 +83,8 @@ by the explorer. It reads the current image.
 | Format or family | Evidence |
 | --- | --- |
 | CISC V2R3, standalone and configured multi-unit | Real raw and QCOW2 workflow verification. The browser reports partial and overlapping storage. |
-| Other CISC releases | CISC header and object evidence only when the same structure guards succeed. Treat format-specific results as partial unless independently checked. |
+| CISC V1R1 and V3R1 | Real-image primary recovery yielded 44 and 46 libraries respectively. Specific format layouts remain individually evidence-gated. |
+| CISC V2R1 | One corrected archive had whole 520-byte geometry but no independently corroborated CISC origin. |
 | RISC V4/V5 when opened through VM configuration | Container and capacity inspection. No CISC object or IFS interpretation. |
 | Raw with an incomplete final sector | Geometry refused. Keep a separately documented corrected archival copy. |
 | Sparse QCOW2 v3 without external dependencies | Exact native access. Aligned virtual capacity also supports QEMU fallback. |
