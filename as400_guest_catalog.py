@@ -14,6 +14,9 @@ _RELEASE = r"(V[1-9][0-9]*R[1-9][0-9]*)(?:M[0-9]+)?"
 _FORM = re.compile(r"^(.*?)\s+(?:\.\s*)+:\s*(.*?)\s*$")
 _FRAME = re.compile(r"^\[[^\]]+\] frame ", re.MULTILINE)
 _ALLOWED = {
+    "*FILE": {
+        "observed_member_count": ("OS/400 reported members", "integer"),
+    },
     "*DTAARA": {
         "value": ("Value", "text"), "length": ("Length", "integer"), "data_type": ("Data type", "enumeration"),
     },
@@ -27,7 +30,8 @@ _ALLOWED = {
         "category": ("Device category", "enumeration"),
     },
 }
-_DISPLAY = {"*DTAARA": "DSPDTAARA", "*JOBD": "DSPJOBD", "*DEVD": "DSPDEVD"}
+_DISPLAY = {"*DTAARA": "DSPDTAARA", "*JOBD": "DSPJOBD", "*DEVD": "DSPDEVD",
+            "*FILE": "DSPFD"}
 COMMON = {
     "object_attribute": ("Attribute", "text"),
     "description": ("Description", "text"),
@@ -127,7 +131,8 @@ class GuestCatalog:
                     raise ValueError("Unsupported guest catalog field")
                 label, kind = allowed[key]
                 if kind == "integer":
-                    limit = 99_999_999_999 if key == "object_size" else 2000
+                    limit = 99_999_999_999 if key == "object_size" else (
+                        2_147_483_647 if key == "observed_member_count" else 2000)
                     valid = type(value) is int and 0 <= value <= limit
                 else:
                     valid = isinstance(value, str) and len(value) <= 2000 and all(c.isprintable() for c in value)
