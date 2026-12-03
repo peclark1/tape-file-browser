@@ -15,6 +15,8 @@ The core, CLI, and TUI do not require GTK or X.
 
 Browsing is read-only. Conversion writes a new output image and then reopens it to verify the logical tape structure and every record payload before reporting success.
 
+The Solstice VM Manager integration is documented in [AS/400 Media Explorer storage API](docs/MEDIA_EXPLORER.md).
+
 ## Features
 
 - GTK4 graphical interface (GUI) with multi-image workspace

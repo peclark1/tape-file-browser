@@ -4052,12 +4052,18 @@ class DASDImage:
             )
         self.sector_count = self.size // SECTOR_SIZE
 
+    def _open(self):
+        return open(self.path, "rb")
+
+    def _checkpoint(self) -> None:
+        """Hook for cancellable inventory jobs."""
+
     def read_sector(self, lba: int) -> Sector:
         if lba < 0 or lba >= self.sector_count:
             raise ValueError(
                 f"LBA {lba} is outside image range 0..{self.sector_count - 1}"
             )
-        with open(self.path, "rb") as handle:
+        with self._open() as handle:
             handle.seek(lba * SECTOR_SIZE)
             raw = handle.read(SECTOR_SIZE)
         if len(raw) != SECTOR_SIZE:
@@ -4069,7 +4075,7 @@ class DASDImage:
         )
 
     def iter_sectors(self) -> Iterator[Sector]:
-        with open(self.path, "rb") as handle:
+        with self._open() as handle:
             for lba in range(self.sector_count):
                 raw = handle.read(SECTOR_SIZE)
                 if len(raw) != SECTOR_SIZE:
@@ -4083,8 +4089,10 @@ class DASDImage:
     def scan(self) -> ScanResult:
         headers = bytearray(self.sector_count * HEADER_SIZE)
         zero_payloads = 0
-        with open(self.path, "rb") as handle:
+        with self._open() as handle:
             for lba in range(self.sector_count):
+                if lba % 8192 == 0:
+                    self._checkpoint()
                 raw = handle.read(SECTOR_SIZE)
                 if len(raw) != SECTOR_SIZE:
                     raise ValueError(f"Short read at LBA {lba}")
@@ -4096,6 +4104,7 @@ class DASDImage:
             bytes(headers),
             path=self.path,
             zero_payloads=zero_payloads,
+            checkpoint=self._checkpoint,
         )
 
     def count_nonzero_payloads(self, start_lba: int, count: int) -> int:
@@ -4106,7 +4115,7 @@ class DASDImage:
             )
         count = min(count, self.sector_count - start_lba)
         nonzero = 0
-        with open(self.path, "rb") as handle:
+        with self._open() as handle:
             handle.seek(start_lba * SECTOR_SIZE)
             for _ in range(count):
                 raw = handle.read(SECTOR_SIZE)
@@ -4123,7 +4132,7 @@ class DASDImage:
         """Read a recovered virtual segment in virtual-address order."""
 
         data = bytearray()
-        with open(self.path, "rb") as handle:
+        with self._open() as handle:
             for extent in segment.extents:
                 for page_index in range(extent.pages):
                     lba = extent.start_lba + page_index
@@ -4794,8 +4803,10 @@ class DASDImage:
         recovered: list[RecoveredSegment] = []
         consumed: set[tuple[int, int, int]] = set()
 
-        with open(self.path, "rb") as handle:
-            for extent in candidates:
+        with self._open() as handle:
+            for number, extent in enumerate(candidates):
+                if number % 1024 == 0:
+                    self._checkpoint()
                 if extent.key in consumed:
                     continue
 
@@ -4878,8 +4889,10 @@ class DASDImage:
         segments = segment_result or self.recover_segments(scan)
 
         recovered: list[RecoveredObject] = []
-        with open(self.path, "rb") as handle:
-            for segment in segments.primary_segments:
+        with self._open() as handle:
+            for number, segment in enumerate(segments.primary_segments):
+                if number % 1024 == 0:
+                    self._checkpoint()
                 handle.seek(
                     segment.start_lba * SECTOR_SIZE
                     + HEADER_SIZE
@@ -4947,6 +4960,7 @@ class DASDImage:
         for context in recovered:
             if (context.object_type, context.object_subtype) != (0x04, 0x01):
                 continue
+            self._checkpoint()
             try:
                 context_data = self.read_segment_bytes(context.segment)
                 traversal = decode_context_machine_index(context_data)
@@ -5223,6 +5237,7 @@ def analyze_headers(
     *,
     path: str = "header snapshot",
     zero_payloads: int | None = None,
+    checkpoint=None,
 ) -> ScanResult:
     if len(header_bytes) % HEADER_SIZE:
         raise ValueError("header data size is not divisible by 8")
@@ -5234,6 +5249,8 @@ def analyze_headers(
     reserved_nonzero = 0
 
     for lba in range(sector_count):
+        if checkpoint is not None and lba % 8192 == 0:
+            checkpoint()
         raw = _header_at(header_bytes, lba)
         if raw == ZERO_HEADER:
             zero_headers += 1
@@ -5276,7 +5293,11 @@ def analyze_headers(
             )
         reclaim_start = None
 
+    next_checkpoint = lba
     while lba < sector_count:
+        if checkpoint is not None and lba >= next_checkpoint:
+            checkpoint()
+            next_checkpoint = lba + 8192
         raw = _header_at(header_bytes, lba)
 
         if raw == FREE_SPACE_DELIMITER:

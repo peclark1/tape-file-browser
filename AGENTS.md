@@ -2,6 +2,8 @@
 
 **Read [docs/WORK_MODE_HANDOFF.md](docs/WORK_MODE_HANDOFF.md) first** before substantial AS/400 CISC DASD / Guided 5250 development. That document records the current milestone, feature-branch/PR topology, research sources, historical decoding caveats, evidence thresholds, tests, and the required end-of-session continuity update. Verify live GitHub state instead of assuming the document is always current.
 
+For the native VM Manager integration, start with [the storage API](docs/MEDIA_EXPLORER.md) and [the research ledger](docs/MEDIA_RESEARCH_LAB.md). Validate with synthetic fixtures and stopped, explicitly selected private images.
+
 ## Non-negotiable engineering boundaries
 
 - Original AS/400 disk/tape images are archival evidence: **read only**. Never commit original images, extracted proprietary manual pages, credential data, or private recovered content.

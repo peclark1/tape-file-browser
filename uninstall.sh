@@ -39,6 +39,10 @@ CONNECTIONS_MODULE_PATH="${HOME}/.local/bin/as400_connections.py"
 INDEXES_MODULE_PATH="${HOME}/.local/bin/as400_indexes.py"
 MESSAGES_MODULE_PATH="${HOME}/.local/bin/as400_messages.py"
 RECORDS_MODULE_PATH="${HOME}/.local/bin/as400_records.py"
+DOCUMENTS_MODULE_PATH="${HOME}/.local/bin/as400_documents.py"
+DISK_CONTAINER_MODULE_PATH="${HOME}/.local/bin/as400_disk_container.py"
+MEDIA_MODULE_PATH="${HOME}/.local/bin/as400_media.py"
+BROWSER_MODULE_PATH="${HOME}/.local/bin/as400_browser.py"
 ANCHORS_MODULE_PATH="${HOME}/.local/bin/as400_anchors.py"
 EXTERNAL_TYPE_PATH="${HOME}/.local/bin/as400_external_types.tsv"
 INTERNAL_TYPE_PATH="${HOME}/.local/bin/as400_internal_types.tsv"
@@ -57,6 +61,7 @@ rm -f \
     "${OBJECT_TYPE_MODULE_PATH}" \
     "${CAPABILITIES_MODULE_PATH}" \
     "${PROGRAMS_MODULE_PATH}" "${MESSAGE_QUEUES_MODULE_PATH}" "${JOBS_MODULE_PATH}" "${DIRECTORY_MODULE_PATH}" "${MENUS_MODULE_PATH}" "${CONNECTIONS_MODULE_PATH}" "${INDEXES_MODULE_PATH}" "${MESSAGES_MODULE_PATH}" "${RECORDS_MODULE_PATH}" \
+    "${DOCUMENTS_MODULE_PATH}" "${DISK_CONTAINER_MODULE_PATH}" "${MEDIA_MODULE_PATH}" "${BROWSER_MODULE_PATH}" \
     "${LIBRARIES_MODULE_PATH}" \
     "${REFERENCE_CODES_MODULE_PATH}" \
     "${AFP_MODULE_PATH}" \
