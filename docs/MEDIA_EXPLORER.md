@@ -62,7 +62,9 @@ by the explorer. It reads the current image.
 - A recovered primary has a complete observed base segment. Other segments
   belonging to that object can still be absent. An unresolved directory
   entry is a separate evidence type. EPA and directory corroboration are
-  available independently.
+  available independently. Shared library names are labelled with each
+  recovered context address. Browse and bulk export use the corresponding
+  full EPA context pointer when the library name alone is ambiguous.
 - File format references expose saved name and address occurrences. The caller
   explicitly picks a schema, and the record-length guard bounds its
   application. `Browser.reader()` exposes bounded 50-entry windows with saved
