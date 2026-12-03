@@ -1,0 +1,34 @@
+release V1R1
+let USER = env SOLSTICE_LAB_USER
+grace 30s
+on "Verification of System Password Failed" field 1 "2"; key enter
+on "Bypass the System Password" key f9
+on "IPL or Install the System" field 1 "1"; key enter
+on "IPL Options" key enter
+on "Edit Rebuild of Access Paths" key enter
+on "Display Messages" key enter
+on title "End of Job" and "Subsystem ending immediately" key enter
+on title "Sign On" and "Password" fail "This disposable seed requires an independently known lab credential"
+on title "Sign On" and not "Password" field 1 $USER; key enter
+wait "IPL Step in Progress"
+phase 1 "Compare V1R1 object descriptions for a known disposable data area"
+  from baseline
+  boot B N
+  budget 16m
+  stall 6m
+  step "AS/400 Main Menu" 13m
+    fill "Selection or command" "CRTDTAARA DTAARA(QGPL/ZQMETAVAL) TYPE(*CHAR) LEN(16) VALUE('MEDIA LAB VALUE') TEXT('MEDIA METADATA PROBE')"; key enter
+  step "ZQMETAVAL" and "created" 45s
+    fill "Selection or command" "DSPOBJD OBJ(QGPL/ZQMETAVAL) OBJTYPE(*DTAARA) DETAIL(*BASIC)"; key enter
+  step "Display Object Description" and "ZQMETAVAL" 45s
+    key f3
+  step "AS/400 Main Menu" 45s
+    fill "Selection or command" "DSPOBJD OBJ(QGPL/ZQMETAVAL) OBJTYPE(*DTAARA) DETAIL(*FULL)"; key enter
+  step "Display Object Description" and "ZQMETAVAL" 45s
+    key f3
+  step "AS/400 Main Menu" 45s
+    fill "Selection or command" "DSPOBJD OBJ(QGPL/ZQMETAVAL) OBJTYPE(*DTAARA) DETAIL(*FULL) OUTPUT(*OUTFILE) OUTFILE(QGPL/ZQMETANEW)"; key enter
+  step "ZQMETANEW" and "created" 45s
+    fill "Selection or command" "PWRDWNSYS OPTION(*IMMED) RESTART(*NO)"; key enter
+  end exit GUEST
+  keep shared-values

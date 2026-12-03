@@ -32,13 +32,17 @@ COMMON = {
     "object_attribute": ("Attribute", "text"),
     "description": ("Description", "text"),
     "created": ("Created", "date"),
+    "changed": ("Changed", "date"),
+    "object_size": ("Object size (bytes)", "integer"),
     "object_asp": ("OS/400 object ASP", "integer"),
 }
+OBJECT_DESCRIPTION_FORMAT = "QLIDOBJD"
+OUTFILE_EVIDENCE = "Saved OS/400 DSPOBJD outfile"
 
 
 @dataclass(frozen=True)
 class GuestCatalog:
-    release: str
+    release: str | None
     entries: dict
     storage: dict = field(default_factory=dict)
 
@@ -71,7 +75,34 @@ class GuestCatalog:
         # Match unit labels as well when the caller has OS-relevant configuration.
         if expected_release and fingerprints != actual:
             raise ValueError("The guest catalog unit assignments differ from the open VM")
-        raw_entries = document.get("objects")
+        entries = cls.object_entries(document.get("objects"), release,
+                                     "OS/400 {command} on the fingerprinted capture")
+        storage = document.get("storage", {})
+        if not isinstance(storage, dict) or set(storage).difference(fingerprints):
+            raise ValueError("Invalid guest disk configuration observations")
+        mapped = {}
+        for unit, row in storage.items():
+            if (not isinstance(row, dict) or type(row.get("asp")) is not int or not 1 <= row["asp"] <= 255
+                    or not all(isinstance(row.get(key), str) and re.fullmatch(pattern, row[key])
+                               for key, pattern in (("serial", r"\d{2}-[A-Z0-9]{7}"),
+                                                    ("type", r"\d{4}"), ("model", r"\d{3}")))):
+                raise ValueError("Invalid guest unit, serial, model, or ASP")
+            candidates = [item for item, digest in actual.items() if digest == fingerprints[unit]]
+            if len(candidates) == 1:
+                mapped[candidates[0]] = {"unit": unit, **{key: row[key] for key in ("asp", "serial", "type", "model")}}
+        return cls(release, entries, mapped)
+
+    @classmethod
+    def from_object_descriptions(cls, browser, member, release=None):
+        """Read a saved description listing from the same open disk set."""
+        rows = object_descriptions(browser, member, release)
+        entries = cls.object_entries(rows, release, OUTFILE_EVIDENCE)
+        if not any(entries.values()):
+            raise ValueError("The outfile contains no supported object description values")
+        return cls(release, entries)
+
+    @staticmethod
+    def object_entries(raw_entries, release, source):
         if not isinstance(raw_entries, list):
             raise ValueError("Malformed guest catalog objects")
         entries = {}
@@ -89,14 +120,15 @@ class GuestCatalog:
                     or (not common and command != _DISPLAY.get(family)) or not allowed
                     or not isinstance(fields, dict)):
                 raise ValueError("Unrecognized or duplicate guest catalog entry")
-            evidence = Evidence(f"OS/400 {command} on the fingerprinted capture", release, "verified")
+            evidence = Evidence(source.format(command=command), release, "verified")
             values = []
             for key, value in fields.items():
                 if key not in allowed:
                     raise ValueError("Unsupported guest catalog field")
                 label, kind = allowed[key]
                 if kind == "integer":
-                    valid = type(value) is int and 0 <= value <= 2000
+                    limit = 99_999_999_999 if key == "object_size" else 2000
+                    valid = type(value) is int and 0 <= value <= limit
                 else:
                     valid = isinstance(value, str) and len(value) <= 2000 and all(c.isprintable() for c in value)
                 if not valid:
@@ -106,20 +138,7 @@ class GuestCatalog:
             if {item.name for item in previous}.intersection(item.name for item in values):
                 raise ValueError("Unrecognized or duplicate guest catalog entry")
             entries[identity] = (*previous, *values)
-        storage = document.get("storage", {})
-        if not isinstance(storage, dict) or set(storage).difference(fingerprints):
-            raise ValueError("Invalid guest disk configuration observations")
-        mapped = {}
-        for unit, row in storage.items():
-            if (not isinstance(row, dict) or type(row.get("asp")) is not int or not 1 <= row["asp"] <= 255
-                    or not all(isinstance(row.get(key), str) and re.fullmatch(pattern, row[key])
-                               for key, pattern in (("serial", r"\d{2}-[A-Z0-9]{7}"),
-                                                    ("type", r"\d{4}"), ("model", r"\d{3}")))):
-                raise ValueError("Invalid guest unit, serial, model, or ASP")
-            candidates = [item for item, digest in actual.items() if digest == fingerprints[unit]]
-            if len(candidates) == 1:
-                mapped[candidates[0]] = {"unit": unit, **{key: row[key] for key in ("asp", "serial", "type", "model")}}
-        return cls(release, entries, mapped)
+        return entries
 
     def properties_for(self, obj, browser):
         identity = (obj.library_name, obj.name, obj.external_type_hint)
@@ -139,13 +158,15 @@ def object_descriptions(browser, member, release):
     """Project allowlisted fields from a recovered QLIDOBJD outfile schema."""
     from as400_records import WINDOW_ENTRIES, field_value
 
+    browser.disks.assert_unchanged()
     reader = browser.reader(member)
-    wanted = {"ODLBNM", "ODOBNM", "ODOBTP", "ODOBAT", "ODOBTX", "ODCCEN", "ODCDAT", "ODCTIM", "ODASP"}
     required = {"ODLBNM", "ODOBNM", "ODOBTP", "ODOBAT", "ODOBTX"}
+    wanted = required | {"ODCCEN", "ODCDAT", "ODCTIM", "ODLCEN", "ODLDAT", "ODLTIM", "ODASP",
+                         "ODOBSZ", "ODSIZU", "ODBPUN"}
     schemas = []
     for reference in browser.formats(member):
         obj = reference.format_object
-        if obj.name != "QLIDOBJD":
+        if obj.name != OBJECT_DESCRIPTION_FORMAT:
             continue
         fields = browser.disks.read_format_fields(obj, record_length=reader.layout.record_length)
         fields = [field for field in fields if field.name in wanted]
@@ -153,14 +174,26 @@ def object_descriptions(browser, member, release):
         if len(names) != len(fields) or required.difference(names):
             continue
         schema = {field.name: field for field in fields}
-        signature = tuple(sorted((f.name, f.offset, f.storage_length, f.type_code, f.decimal_positions)
-                                 for f in fields))
-        schemas.append((signature, schema))
-    if not schemas or len({signature for signature, _ in schemas}) != 1:
+        if any(schema[name].type_code != 4 for name in required):
+            continue
+        schemas.append(schema)
+    if not schemas:
         raise ValueError("A unique supported QLIDOBJD field layout is required")
     if reader.warning:
         raise ValueError("The object-description outfile has incomplete storage")
-    schema = schemas[0][1]
+
+    def layout(field):
+        return field.offset, field.storage_length, field.type_code, field.decimal_positions
+
+    schema = {name: field for name, field in schemas[0].items()
+              if all(name in other and layout(field) == layout(other[name]) for other in schemas[1:])}
+    if required.difference(schema):
+        raise ValueError("A unique supported QLIDOBJD field layout is required")
+    v1r1 = bool(re.fullmatch(r"V1R1(?:M\d+)?", release or ""))
+    size_field = schema.get("ODOBSZ")
+    size_in_bytes = (v1r1 and size_field is not None and size_field.type_code == 3
+                     and size_field.storage_length == 6 and size_field.decimal_positions == 0
+                     and all(not {"ODSIZU", "ODBPUN"}.intersection(other) for other in schemas))
     entries = {}
     for start in range(0, reader.readable_entries, WINDOW_ENTRIES):
         browser.disks._checkpoint()
@@ -170,6 +203,8 @@ def object_descriptions(browser, member, release):
         for record in window.records:
             if not record.ordinal or record.status != 0x80:
                 continue
+            if len(record.data) != reader.layout.record_length:
+                raise ValueError("A saved object-description row is truncated")
             def value(name):
                 field = schema.get(name)
                 if field is None:
@@ -184,16 +219,15 @@ def object_descriptions(browser, member, release):
             fields = {key: value(name) for key, name in (("object_attribute", "ODOBAT"),
                                                          ("description", "ODOBTX"))
                       if value(name) and value(name).isprintable()}
-            century, day, clock = (value(name) for name in ("ODCCEN", "ODCDAT", "ODCTIM"))
-            # V1R1 DSPFFD defines ODCDAT as MMDDYY in the observed QLIDOBJD.
-            if (re.fullmatch(r"V1R1(?:M\d+)?", release) and century in {"0", "1"}
-                    and re.fullmatch(r"\d{6}", day) and (not clock or re.fullmatch(r"\d{6}", clock))):
-                try:
-                    year = 1900 + 100 * int(century) + int(day[4:])
-                    date = datetime.strptime(f"{year:04d}{day[:4]}{clock or '000000'}", "%Y%m%d%H%M%S")
-                    fields["created"] = date.isoformat(sep=" ") if clock else date.date().isoformat()
-                except ValueError:
-                    pass
+            if v1r1:
+                for key, prefix in (("created", "ODC"), ("changed", "ODL")):
+                    stamp = object_date(value(prefix + "CEN"), value(prefix + "DAT"), value(prefix + "TIM"))
+                    if stamp:
+                        fields[key] = stamp
+            if size_in_bytes:
+                size = value("ODOBSZ")
+                if re.fullmatch(r"[0-9]{1,11}", size):
+                    fields["object_size"] = int(size)
             asp = value("ODASP")
             if asp.isdecimal() and 0 < int(asp) <= 255:
                 fields["object_asp"] = int(asp)
@@ -201,7 +235,22 @@ def object_descriptions(browser, member, release):
             if identity in entries:
                 raise ValueError("The object-description outfile has duplicate qualified objects")
             entries[identity] = dict(library=library, name=name, type=family, display="DSPOBJD", fields=fields)
+    browser.disks.assert_unchanged()
     return list(entries.values())
+
+
+def object_date(century, day, clock):
+    """Interpret the V1R1 date layout reported by DSPFFD and DSPOBJD."""
+    if century not in {"0", "1"} or not re.fullmatch(r"[0-9]{6}", day):
+        return None
+    if clock and not re.fullmatch(r"[0-9]{6}", clock):
+        return None
+    year = 1900 + 100 * int(century) + int(day[4:])
+    try:
+        date = datetime.strptime(f"{year:04d}{day[:4]}{clock or '000000'}", "%Y%m%d%H%M%S")
+    except ValueError:
+        return None
+    return date.isoformat(sep=" ") if clock else date.date().isoformat()
 
 
 def capture_frames(transcript):

@@ -11,10 +11,25 @@ acceptance fixture and research. Use the existing
 `feature/media-explorer-workspace` and `feature/media-architecture` branches.
 The persistent navigation tree and retained tabs were exercised on real
 source members. Native V1R1 SST confirmed the three-unit configuration
-and its ASP. A clean IPL eliminated 591 candidate conflicts. CISC watches
-observed live reads and writes in the two address classes. The conflict
-safeguard is still conservative. The next storage gate is to link native
-directory selection to a repeatable physical read from a clean disk set.
+and its ASP. A clean IPL eliminated 591 candidate conflicts. The completed
+B10 bus trace found 478 original candidates read before any traced write,
+including 14 for a single watched virtual address. The trace cannot
+establish page ownership. The chassis supplies configured VM membership,
+standalone archives use assisted identification, and the browser still
+withholds overlapping extents. Further ASP, SMVT and ASDE work is deferred
+in the milestone's research backlog.
+
+The current priority is reusable OS/400 object interpretation. Open a
+QLIDOBJD outfile member and select **Use Object Descriptions** to apply its
+values in the current workspace. V1R1 native DSPOBJD and DSPFFD matched
+object size and both dates for the synthetic data area in
+`research/media-lab/v1r1-shared-values.pack`. V2R3 independently exercised
+common metadata with two saved layout candidates and opened the data-area
+value. The V3R1 desktop test opens the memberless QADSPOBJ model file and
+lists its supported fields. Native V3R1 validation requires an independently
+known credential for the disposable lab. Next, find a
+historical object-description receiver or expand the saved model-file
+comparisons for a release with a verifiable guest session.
 
 ## AS/400 Media Explorer architecture — December 3, 2026
 

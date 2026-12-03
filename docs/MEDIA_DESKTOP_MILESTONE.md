@@ -11,7 +11,7 @@ review remains the starting point for V2R3 and the original work on
 | --- | --- | --- |
 | Desktop workspace | Lazy, resizable library and member tree, synchronized tabs, fixed-format source, context columns, and separate advanced views. | Interactive user acceptance and workflow feedback. |
 | System and ASP identity | Native V1R1 SST confirms units 1–3 and ASP 1 on a disposable reproduction of the B10 configuration. Its DCT matches the original capture, including all three numeric serials and model suffixes. | Independent unit-local identity on an isolated secondary, non-system ASPs, and capture generation. |
-| Common object metadata | A fingerprint-bound DSPOBJD provider reads saved QLIDOBJD field descriptors. Validated on V1R1 and V2R3, with V1R1 creation dates independently defined by its DSPFFD outfile. | Descriptions and attributes from general offline object headers, authoritative allocation size units, and creation-date formats on other releases. |
+| Common object metadata | The desktop can use a saved DSPOBJD outfile directly. Its QLIDOBJD descriptors support common attributes. V1R1 native displays corroborate saved size, creation and change timestamps. | Recovering descriptions without an outfile, and verifying sizes and date formats across more releases. |
 | Command interpretation | V1R1 QSYS38/ADDAJE F4 corroborated the three recovered top-level descriptors. V2R3 CRTDTAARA remains a second native reference. | Type, length, validation, or default location derived generally from saved definitions. |
 | MI and emulator observation | Historical V2R3 program identity checks and native CISC object-range reads remain verified. V1R1 cold IPL now provides change evidence for conflict classifications. | Live MI receiver/authority checks and the authoritative storage-directory root. |
 | Generic formats and views | Saved physical-file formats decode DSPOBJD and DSPFFD rows. The same launcher components render *FILE, *DTAARA, *JOBD, *DEVD, *CMD and *MSGF providers. | Format-discovery and semantic linkage across additional releases, display schemas, and unsupported encoded values. |
@@ -83,8 +83,42 @@ and 871 write hits during a normal IPL and shutdown. One of the two watched
 hits in that run. Reproduce with a loopback CISC debugger, one
 `wa ADDRESS 512 rw log` command per selected address, and the V1R1
 control pack. The logger measures live virtual memory accesses. Identifying
-the corresponding guest-selected disk extents requires independent DASD
-trace and directory correlation.
+the corresponding guest-selected disk extents requires real-memory DMA
+destinations and mapping times.
+
+### B10 IPL disk trace
+
+A repeat of the control pack with `[log] bus_trace = true` and the same
+watches completed a normal IPL and power-off. IPCF disk-open records tied
+each connection to its emulated disk unit. The trace recorded 4,553
+successful reads and 3,275 successful writes or write-verifies. This run
+used contiguous transfers. For each request, the big-endian count and
+starting LBA at command offsets `+0x04` and `+0x08` give its sector span.
+Comparing those spans in request order with the original 3,779 candidate
+locations gave the following results.
+
+| First access and subsequent reads | Candidates | Still withheld after shutdown |
+| --- | ---: | ---: |
+| Read before any traced write | 478 | 232 |
+| Written before the first read | 58 | 0 |
+| Written without a read | 286 | 0 |
+| No traced request | 2,957 | 2,956 |
+
+The 478 pre-write read candidates span 48 virtual addresses. Fourteen of
+them share the largest watched `C0` address, across all three units. This
+rules out a policy of accepting the only copy read at boot for that group.
+For the watched `A00123000200` group, unit 1 LBA 164,429 was read before any
+traced write. Its counterpart had no traced request. The standard IPCF
+log lacks DMA destinations, so a sector read and a live access to that
+address cannot establish that they used the same data. The other watched
+`A0` group had no traced request to either candidate.
+
+The load source's unit descriptor points to relative page 148,224. Adding
+its origin of 64 yields sector 148,288, which Solstice identifies as its
+bootstrap segment directory. The guest issued one read and five writes to
+that sector. Its role in permanent page ownership remains unverified.
+These are request observations from a disposable clone. The browser
+continues to withhold overlaps.
 
 ## Common metadata without new per-family storage decoders
 
@@ -97,7 +131,36 @@ opened. DSPFFD independently identified ODOBAT as object attribute,
 ODOBTX as text description, ODCDAT as MMDDYY creation date, and ODASP as
 ASP number in the V1R1 format. The existing V2R3 DSPOBJD experiment
 provides a different saved layout with the same field-name interface.
-Only the V1R1 date encoding is enabled for calendar presentation.
+On a fresh V1R1 clone, `v1r1-shared-values.pack` created a synthetic
+data area and captured DSPOBJD `*BASIC`, `*FULL`, and `*OUTFILE` output.
+The screen's 512-byte size equaled the saved `ODOBSZ` packed value. The
+display's creation and change timestamps matched decoded `ODC` and
+`ODL` century/date/time fields. V1R1 DSPFFD independently identified
+both dates as MMDDYY. Size and timestamp interpretation is scoped to
+that validated historical format. Modern IBM documentation describes
+the same DSPOBJD/DSPFFD workflow, and should be used alongside native
+release evidence when enabling more fields. See [IBM DSPOBJD](https://www.ibm.com/docs/en/i/7.5.0?topic=d-display-object-description).
+
+To use the saved descriptions in the desktop, open the outfile member
+and select **Use Object Descriptions**. The descriptions apply to the
+open disk set for the session. They describe what the outfile recorded
+when it was generated, so they may be older than the object being browsed.
+Choose **Properties** on a source or table view to inspect its metadata
+with field provenance. The importer checks for a supported saved layout,
+complete rows and unambiguous qualified object identities.
+
+The V2R3 capture recovered two `QLIDOBJD` descriptors with the same
+identity and description positions. One descriptor also has `ODSIZU` and
+`ODBPUN`. The import uses fields whose saved definitions agree and leaves
+V2R3 size conversion open. The same desktop workflow opened the native
+data-area value after importing its description outfile.
+
+A disposable V3R1 clone reached a password-protected sign-on. Offline,
+`QSYS/QADSPOBJ` had no recovered member and did expose its `QLIDOBJD`
+layout. Its fields include the common object identity, attributes, text,
+dates and both size-unit fields. The desktop's file view shows these
+saved field definitions even without a member. V3R1 runtime values still
+need a native comparison.
 
 `description-catalog CHECKPOINT 'QGPL/ZQMETADATA(ZQMETADATA)' NEW.json`
 projects allowlisted fields. For V2R3 QCOW2 supply `--native-reader` as for
@@ -118,9 +181,10 @@ and object storage semantics remain separate evidence.
 
 ## Reproducibility and review
 
-The five V1R1 QA packs in `research/media-lab` cover a cold control,
+The V1R1 QA packs in `research/media-lab` cover a cold control,
 configuration display, command prompting, the metadata outfile and
-the separate format-description outfile. Stage the V1R1 B10 with
+the separate format-description outfile, plus a synthetic data area with
+native size and date comparisons. Stage the V1R1 B10 with
 `media_lab.py stage`, set `SOLSTICE_LAB_USER` for the disposable guest,
 and run the native QA pack with `--from` set to the parent containing
 `baseline`. The format-description run starts from a freshly staged
@@ -136,11 +200,25 @@ workspace needed Parent plus a selection to switch from an open member.
 Opening an already pinned member uses one tab click. Native Qt screenshots
 use synthetic data. The [launcher guide](https://github.com/peclark1/solstice-vm-launcher/blob/feature/media-explorer-workspace/docs/DISK_EXPLORER.md)
 contains the review views and setup.
+With only the load image from a two-unit V2R3 archive, Qt reported missing
+data for `QRPG/QARPGSRC(PROOF)`, then returned to Libraries and displayed
+another recovered object's command parameters in the same session.
 
-Remaining research is centered on disk paging and persistent object
-semantics. The next discriminating experiments are a V1R1 non-system ASP
-with observed SST assignments, independently corroborated unit-local disk
-identification, a restored SMVT/static-directory trace, and access to a
-historical MI/API receiver on a disposable guest. These gates remain
-necessary before allowing the browser to resolve conflicting allocation
-candidates automatically.
+## Research backlog
+
+For configured VMs, the chassis selects the initial images. The browser
+reports saved disk evidence and any SST observations separately. Standalone
+images continue through assisted identification and selection.
+
+Current development prioritizes common object descriptions and contents,
+using OS/400's own descriptive mechanisms and cross-release fixtures. The
+next semantic experiments are native field descriptions, comparisons of
+displayed values against saved records, and identification of a historical
+MI/API receiver on a disposable guest.
+
+Deferred storage research includes a native non-system ASP fixture,
+unit-local identity, capture generation, and a restored SMVT/static-directory
+trace. The B10 result gives a specific test for a future DMA observer:
+identify the inbound frame for the LBA 164,429 read, correlate it with
+virtual mapping time, then repeat on an independent capture. Resolving
+saved conflicts automatically still requires validated ownership evidence.

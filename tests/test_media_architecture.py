@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import unittest
 
 from as400_discovery import identify, selection_warnings
+from as400_dasd import FormatField
 from as400_guest_catalog import GuestCatalog, capture_disk_configuration, capture_frames, capture_object
 from as400_media import DiskSet, DiskSpec
 from as400_semantics import Interpreter
@@ -17,6 +18,49 @@ from test_type_capabilities import Image, obj
 
 
 class MediaArchitectureTests(unittest.TestCase):
+    def test_saved_object_descriptions_require_complete_rows_and_release_specific_units(self):
+        fields, row = [], bytearray()
+        for name, width, value in (("ODLBNM", 10, "ZLAB"), ("ODOBNM", 10, "ZDATA"),
+                                   ("ODOBTP", 8, "*DTAARA"), ("ODOBAT", 10, "CHAR"),
+                                   ("ODOBTX", 50, "Saved description"), ("ODCCEN", 1, "0"),
+                                   ("ODCDAT", 6, "022968"), ("ODCTIM", 6, "123456"),
+                                   ("ODLCEN", 1, "0"), ("ODLDAT", 6, "023068"), ("ODLTIM", 6, "")):
+            fields.append(FormatField(0, name, "", 4, 0, len(row), width, width, 0))
+            row.extend(value.ljust(width).encode("cp037"))
+        fields.append(FormatField(0, "ODOBSZ", "", 3, 0, len(row), 6, 11, 0))
+        row.extend(bytes.fromhex("00000004096c"))
+        record = SimpleNamespace(ordinal=1, status=0x80, data=bytes(row))
+        window = SimpleNamespace(warning="", records=(record,))
+        reader = SimpleNamespace(warning="", readable_entries=2, window=lambda start: window,
+                                 layout=SimpleNamespace(record_length=len(row)))
+        disks = SimpleNamespace(assert_unchanged=lambda: None, _checkpoint=lambda: None,
+                                read_format_fields=lambda obj, **kwargs: fields)
+        obj = SimpleNamespace(library_name="ZLAB", name="ZDATA", external_type_hint="*DTAARA")
+        ref = SimpleNamespace(format_object=SimpleNamespace(name="QLIDOBJD"))
+        browser = SimpleNamespace(disks=disks, by_library={"ZLAB": [obj]},
+                                  reader=lambda member: reader, formats=lambda member: (ref,))
+
+        catalog = GuestCatalog.from_object_descriptions(browser, object(), "V1R1")
+        interpreter = Interpreter(browser, "V1R1")
+        interpreter.outfile_catalog = catalog
+        values = {value.name: value.value for value in interpreter.metadata(obj)}
+        self.assertEqual(values["description"], "Saved description")
+        self.assertEqual(values["created"], "1968-02-29 12:34:56")
+        self.assertEqual(values["object_size"], 4096)
+        self.assertNotIn("changed", values)
+        archive = GuestCatalog.from_object_descriptions(browser, object())
+        self.assertEqual({value.name for value in archive.properties_for(obj, browser)},
+                         {"description", "object_attribute"})
+
+        browser.by_library["ZLAB"].append(SimpleNamespace(**vars(obj)))
+        self.assertEqual(catalog.properties_for(obj, browser), ())
+        record.data = record.data[:-1]
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            GuestCatalog.from_object_descriptions(browser, object(), "V1R1")
+        reader.warning = "missing sector"
+        with self.assertRaisesRegex(ValueError, "incomplete storage"):
+            GuestCatalog.from_object_descriptions(browser, object(), "V1R1")
+
     def test_native_storage_observations_follow_exact_images(self):
         screen = [
             "Display Disk Configuration",

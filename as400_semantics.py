@@ -15,6 +15,7 @@ from as400_records import WINDOW_ENTRIES, RecordUnavailable, field_value, status
 
 Scalar = str | int | bool
 State = Literal["ready", "partial", "empty", "missing", "unsupported", "ambiguous", "error"]
+COMMON_OBJECT_FIELDS = frozenset({"object_attribute", "description", "created", "changed", "object_size", "object_asp"})
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,7 @@ class Interpreter:
         self.image = browser.disks
         self.release = release
         self.guest_catalog = guest_catalog
+        self.outfile_catalog = None
         self._message_indexes = {}
 
     def evidence(self, source, confidence="verified"):
@@ -93,10 +95,13 @@ class Interpreter:
             mapped_bytes = sum(extent.pages for extent in segment.extents) * 512
             values.extend(self.properties(self.evidence("Recovered primary extents"),
                                           ("mapped_bytes", "Primary bytes", mapped_bytes, "integer")))
-        if self.guest_catalog:
-            common = {"object_attribute", "description", "created", "changed", "object_size", "object_asp"}
-            values.extend(item for item in self.guest_catalog.properties_for(obj, self.browser)
-                          if item.name in common)
+        common = set(COMMON_OBJECT_FIELDS)
+        for catalog in (self.guest_catalog, self.outfile_catalog):
+            if catalog:
+                for item in catalog.properties_for(obj, self.browser):
+                    if item.name in common:
+                        values.append(item)
+                        common.remove(item.name)
         return tuple(values)
 
     def member_metadata(self, member, *, include_records=False):
@@ -167,17 +172,21 @@ class Interpreter:
         for obj, reason in self.browser.search(query, source=include_source):
             seen.add(id(obj))
             yield obj, reason
-        if self.guest_catalog and "/" not in query and "(" not in query:
+        if "/" not in query and "(" not in query:
             needle = query.casefold()
-            for (library, name, family), values in self.guest_catalog.entries.items():
-                if not any(item.name in {"description", "object_attribute"}
-                           and needle in str(item.value).casefold() for item in values):
-                    continue
+            identities = dict.fromkeys(identity for catalog in (self.guest_catalog, self.outfile_catalog)
+                                       if catalog for identity in catalog.entries)
+            for library, name, family in identities:
+                self.image._checkpoint()
                 matches = (self.browser.libraries_by_name[name] if family == "*LIB" else
                            [obj for obj in self.browser.by_library[library]
                             if obj.name == name and obj.external_type_hint == family])
-                if len(matches) == 1 and id(matches[0]) not in seen:
-                    yield matches[0], "OS/400 description or attribute"
+                if len(matches) != 1 or id(matches[0]) in seen:
+                    continue
+                obj = matches[0]
+                if any(item.name in {"description", "object_attribute"}
+                       and needle in str(item.value).casefold() for item in self.metadata(obj)):
+                    yield obj, "OS/400 description or attribute"
 
     def _content(self, obj, start, format_index):
         if obj.is_member_cursor:
@@ -187,8 +196,27 @@ class Interpreter:
             formats = self.browser.formats(obj)
             evidence = self.evidence("Recovered file and member relationships")
             properties = self.properties(evidence, ("member_count", "Members recovered", len(members), "integer"))
-            table = (Table(("Record format",),
-                           tuple((ref.format_object.name,) for ref in formats), evidence) if formats else None)
+            rows, incomplete = [], False
+            for index, ref in enumerate(formats, 1):
+                self.image._checkpoint()
+                fmt = ref.format_object
+                try:
+                    fields = self.image.read_format_fields(fmt)
+                except (ValueError, OSError):
+                    fields = ()
+                title = fmt.name if sum(other.format_object.name == fmt.name for other in formats) == 1 else (
+                    f"{fmt.name} (copy {index})")
+                rows.extend((title, field.name, field.type_name, field.storage_length, field.decimal_positions)
+                            for field in fields)
+                if not fields:
+                    incomplete = True
+                    rows.append((title, "Unavailable", "", "", ""))
+            table = (Table(("Record format", "Field", "Type", "Bytes", "Scale"), tuple(rows),
+                           self.evidence("Saved record-format descriptors")) if rows else None)
+            if table is None:
+                return ObjectView("partial", "Saved field definitions could not be recovered.", properties)
+            if incomplete:
+                return ObjectView("partial", "Some saved field definitions could not be recovered.", properties, table=table)
             return ObjectView(properties=properties, table=table)
         if obj.type_code == "19/0A":
             data = self.prefix(obj, 0x103 + 2000)
