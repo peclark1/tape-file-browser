@@ -38,10 +38,11 @@ credentials and keep all transcripts private.
    compare actual DSPLIB observations before assigning binary semantics.
 
 Follow-on packs provide isolated `delete-library`, `source-file`,
-`fixed-file`, `add-member` and `rename-member` cases for `run-pair --experiment`. Stage each preceding
+`fixed-file`, `add-member`, `rename-member` and `insert-record` cases for `run-pair --experiment`. Stage each preceding
 treatment checkpoint as the baseline for the next operation. Each pack
 requires an independently verified guest confirmation and a clean STOP.
-These follow-on packs are syntax-checked and await guest verification.
+The creation and deletion cases below were verified against the guest. Further
+cases have separate runtime results.
 
 ## Local resources checked
 
@@ -105,10 +106,33 @@ address `008EDE000000`.
 - The no-operation IPL and shutdown changed 27,497 sectors from baseline.
 - The treatment changed 27,756 sectors from baseline.
 - The two final captures differed in 5,684 sectors. The treatment
-  changed 692 sectors that the control had left untouched. That set
+  changed 692 sectors that the control had left untouched, including four
+  sectors in the library primary. That set
   includes background differences, so an individual difference alone
   is insufficient to identify an allocation record.
 
 Retain the control and treatment together. This validates the library's
 recoverable identity and physical placement. It leaves the SMVT/ASDE
 directory root and allocator semantics unresolved.
+
+A repeat with `ZQAX4K2` began from a disk with the same SHA-256, passed
+the guest confirmation and power-off, and independently recovered the
+new name at the same virtual address and physical location. This repeat
+had 706 treatment-only candidate sectors, of which four intersected the
+primary extent. Allocation location is repeatable for this starting disk
+and operation. Candidate-sector totals include system activity.
+
+### File creation and library deletion
+
+The next clean checkpoint supplied an identical starting disk for the
+no-operation control and three independent treatments.
+
+| Operation | Guest evidence | Offline evidence |
+| --- | --- | --- |
+| CRTSRCPF QXASRC | File creation and DSPFD confirmed the 92-byte source file. | 19/01 primary at unit 1 sector 1,592,950. Format candidates describe six zoned sequence bytes, six zoned date bytes and 80 character bytes. |
+| CRTPF QXADATA | File creation and DSPFD confirmed a 16-byte record length. | Separate treatment recovered a 19/01 primary at that same location. Its saved format has one 16-byte CHAR field and its QXADATA member cursor is present. |
+| DLTLIB ZQAX4K1 | OS/400 confirmed deletion and DSPLIB reported the library absent. | The primary was present in the no-operation control and absent in the treatment. |
+
+These file format references are FCB name evidence. This fixture
+did not produce independently corroborated literal format addresses.
+The original disk images remained separate from the QA copies.

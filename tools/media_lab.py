@@ -14,10 +14,12 @@ import sys
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from as400_browser import Browser
 from as400_disk_container import (QCOW_MAGIC, logical_disk, qcow_size, reserve_disk,
                                   reserve_vm, signature)
 from as400_dasd import SECTOR_SIZE
 from as400_media import DiskSet, DiskSpec
+from as400_records import WINDOW_ENTRIES
 
 
 def stage(source, target, solstice):
@@ -75,6 +77,7 @@ TREATMENTS = {
     "delete-library": "v2r3-delete-library.pack",
     "source-file": "v2r3-create-source.pack",
     "fixed-file": "v2r3-create-fixed-file.pack",
+    "insert-record": "v2r3-insert-fixed-record.pack",
     "add-member": "v2r3-add-member.pack",
     "rename-member": "v2r3-rename-member.pack",
 }
@@ -177,13 +180,44 @@ def verify_checkpoint(path):
         raise ValueError(f"{path} lacks a final guest power-off event")
 
 
-def check_object(control, treatment, name, native_reader, sector_report):
-    """Compare recovered identities scoped to a library, file or member."""
+def parse_identity(name):
     selector = re.fullmatch(r"(?:(?P<library>[A-Z0-9_$#@]+)/)?"
                             r"(?P<object>[A-Z0-9_$#@]+)(?:\((?P<member>[A-Z0-9_$#@]+)\))?",
                             name.upper())
     if not selector or (selector["member"] and not selector["library"]):
         raise ValueError("Select a library, LIB/OBJECT, or LIB/FILE(MEMBER)")
+    return selector
+
+
+def check_records(vm, target, payload, native_reader):
+    """Report matches for an exact synthetic record without printing guest data."""
+    verify_checkpoint(vm)
+    selector = parse_identity(target)
+    if not selector["member"]:
+        raise ValueError("Select a recovered member as LIB/FILE(MEMBER)")
+    with reserve_vm(vm), DiskSet([DiskSpec(unit, path) for unit, path in disk_paths(vm).items()],
+                                 native_reader=native_reader) as media:
+        inventory = media.index()
+        members = [obj for obj in inventory.members(library=selector["library"],
+                                                    file_name=selector["object"])
+                   if obj.member_name == selector["member"]]
+        if len(members) != 1:
+            raise ValueError(f"Expected exactly one recovered member, found {len(members)}")
+        reader = Browser(media).reader(members[0])
+        if reader.layout.record_length != len(payload):
+            raise ValueError(f"Expected a {reader.layout.record_length}-byte test record")
+        matches = []
+        for offset in range(0, reader.readable_entries, WINDOW_ENTRIES):
+            for record in reader.window(offset).records:
+                if record.data == payload:
+                    matches.append(dict(ordinal=record.ordinal, status=f"{record.status:02X}"))
+        media.assert_unchanged()
+        return dict(readable_entries=reader.readable_entries, matches=matches, warning=reader.warning)
+
+
+def check_object(control, treatment, name, native_reader, sector_report):
+    """Compare recovered identities scoped to a library, file or member."""
+    selector = parse_identity(name)
     results = {}
     changes = {unit: set(row["treatment_only_candidates"]) for unit, row in sector_report.items()}
     for vm in (control, treatment):
@@ -228,11 +262,21 @@ def main():
     diff.add_argument("--native-reader", type=Path, required=True)
     diff.add_argument("--object", "--library", dest="object",
                       help="recovered library, LIB/OBJECT, or LIB/FILE(MEMBER)")
+    records = commands.add_parser("records")
+    records.add_argument("checkpoint", type=Path)
+    records.add_argument("member")
+    records.add_argument("--native-reader", type=Path, required=True)
+    wanted = records.add_mutually_exclusive_group(required=True)
+    wanted.add_argument("--text", help="exact CP037 text including any spaces")
+    wanted.add_argument("--hex", help="exact hexadecimal record bytes")
     args = parser.parse_args()
     if args.command == "stage":
         stage(args.source, args.baseline, args.solstice)
     elif args.command == "run-pair":
         run_pair(args.baseline, args.results, args.solstice, args.runner, args.experiment)
+    elif args.command == "records":
+        payload = args.text.encode("cp037") if args.text is not None else bytes.fromhex(args.hex)
+        print(json.dumps(check_records(args.checkpoint, args.member, payload, args.native_reader), indent=2))
     else:
         verify_checkpoint(args.control)
         verify_checkpoint(args.treatment)
