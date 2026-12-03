@@ -1,6 +1,7 @@
 """Synthetic storage and safety regressions for the explorer API."""
 
 from contextlib import ExitStack
+import errno
 import hashlib
 import json
 import os
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from as400_browser import Browser, SourceContent, private_export
 from as400_dasd import FREE_SPACE_DELIMITER, PAGE_SIZE, SourceRecord
@@ -171,6 +173,14 @@ class MediaTests(unittest.TestCase):
             with private_export(target):
                 self.fail("An existing export was opened for writing")
         self.assertEqual((target / "content").read_bytes(), b"original export")
+
+    def test_export_works_when_destination_disallows_hardlinks(self):
+        target = self.root / "export"
+        unsupported = OSError(errno.EOPNOTSUPP, "hard links unavailable")
+        with patch.object(Path, "hardlink_to", side_effect=unsupported):
+            with private_export(target) as stage:
+                (stage / "content").write_bytes(b"retained export")
+        self.assertEqual((target / "content").read_bytes(), b"retained export")
 
     def test_metadata_only_mode_preserves_geometry(self):
         with DiskSet([DiskSpec("1", self.disk1)], semantic=False) as disks:

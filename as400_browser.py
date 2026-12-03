@@ -3,11 +3,14 @@
 from contextlib import contextmanager
 from collections import defaultdict
 import csv
+import errno
 from dataclasses import dataclass, replace
 import io
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 
 from as400_dasd import (RecoveredObject, SourceRecord, decode_standard_source_stream,
@@ -360,11 +363,23 @@ def private_export(destination):
         try:
             for item in staged.iterdir():
                 output = destination / item.name
-                output.hardlink_to(item)
-                placed.append((output, item))
+                try:
+                    output.hardlink_to(item)
+                except OSError as exc:
+                    if exc.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.EXDEV):
+                        raise
+                    with item.open("rb") as source, output.open("xb") as target:
+                        placed.append((output, os.fstat(target.fileno())))
+                        shutil.copyfileobj(source, target)
+                else:
+                    placed.append((output, item.stat()))
         except BaseException:
-            for output, item in placed:
-                if output.is_file() and output.samefile(item):
+            for output, original in placed:
+                try:
+                    current = output.lstat()
+                except FileNotFoundError:
+                    continue
+                if os.path.samestat(original, current):
                     output.unlink()
             try:
                 destination.rmdir()
