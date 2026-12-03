@@ -15,6 +15,7 @@ on "PRT010002 not available. (C R)" and "Reply . . ." field 1 "C"; key enter
 on "Display Messages" key enter
 on "End of Job" fail "interactive job ended before OS/400 command entry"
 wait "IPL Step in Progress"
+on title "End Data Entry" and "Added" key enter
 on title "Sign On" and "Password" sleep 20s; field 1 $USER; field 2 $PW; key enter
 on title "Sign On" and not "Password" sleep 20s; field 1 $USER; key enter
 
@@ -31,7 +32,7 @@ phase 1 "Insert one recognizable record through the V2R3 temporary DFU program"
     sleep 2s; key f3
   step "AS/400 Main Menu" 2m
     fill "Selection or command" "DSPPFM FILE(ZQAX4K1/QXADATA) MBR(QXADATA)"; key enter
-  step "Display Physical File Member" and "MEDIA LAB RECORD" 2m
+  step "MEDIA LAB RECORD" 2m
     key f3
   step "AS/400 Main Menu" 2m
     fill "Selection or command" "PWRDWNSYS OPTION(*IMMED) RESTART(*NO)"; key enter

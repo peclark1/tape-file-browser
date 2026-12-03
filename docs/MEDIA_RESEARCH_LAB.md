@@ -38,7 +38,8 @@ credentials and keep all transcripts private.
    compare actual DSPLIB observations before assigning binary semantics.
 
 Follow-on packs provide isolated `delete-library`, `source-file`,
-`fixed-file`, `add-member`, `rename-member`, `folder` and `insert-record` cases for `run-pair --experiment`. Stage each preceding
+`fixed-file`, `add-member`, `rename-member`, `folder`, `insert-record` and
+`source-record` cases for `run-pair --experiment`. Stage each preceding
 treatment checkpoint as the baseline for the next operation. Each pack
 requires an independently verified guest confirmation and a clean STOP.
 The creation and deletion cases below were verified against the guest. Further
@@ -155,6 +156,13 @@ primaries and no `ZQALAB` anchor. The treatment had 19 and a complete
 `ZQALAB` anchor chain at unit 1 sector 1,326,688. This validates the
 observed top-level QDOC relationship on this dataset. Deeper path
 variants and the PowerPC IFS remain independently gated.
+
+The rename used that added-member checkpoint as a fresh matched baseline.
+OS/400 confirmed the rename and displayed the member list before guest
+power-off. The recovered cursor had the old member name only in the
+control and the new `ZQARENAME` name only in the treatment. Its full
+virtual address and both disk extents were identical across the pair.
+Two treatment-only candidate sectors intersected the primary.
 
 ### Database fixture preparation
 
