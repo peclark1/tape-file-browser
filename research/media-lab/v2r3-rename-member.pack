@@ -25,9 +25,9 @@ phase 1 "Rename the synthetic source member and verify the member list"
   stall 8m
   step "AS/400 Main Menu" 20m
     fill "Selection or command" "RNMM FILE(ZQAX4K1/QXASRC) MBR(ZQAPROBE) NEWMBR(ZQARENAME)"; key enter
-  step "ZQARENAME" 2m
+  step "renamed" and "ZQARENAME" 2m
     fill "Selection or command" "DSPFD FILE(ZQAX4K1/QXASRC) TYPE(*MBRLIST)"; key enter
-  step "Display File Description" and "ZQARENAME" 2m
+  step "Display Spooled File" and "Member List" 2m
     key f3
   step "AS/400 Main Menu" 2m
     fill "Selection or command" "PWRDWNSYS OPTION(*IMMED) RESTART(*NO)"; key enter

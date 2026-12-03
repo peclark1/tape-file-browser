@@ -18,18 +18,20 @@ wait "IPL Step in Progress"
 on title "Sign On" and "Password" sleep 20s; field 1 $USER; field 2 $PW; key enter
 on title "Sign On" and not "Password" sleep 20s; field 1 $USER; key enter
 
-on "Exit Interactive SQL" field 1 "2"; key enter
-
-phase 1 "Insert one recognizable record into the synthetic fixed-length file"
+phase 1 "Insert one recognizable record through the V2R3 temporary DFU program"
   from baseline
   boot B N
   budget 25m
   stall 8m
   step "AS/400 Main Menu" 20m
-    fill "Selection or command" "STRSQL COMMIT(*NONE) NAMING(*SYS)"; key enter
-  step "Enter SQL Statements" 90s
-    field 1 "INSERT INTO ZQAX4K1/QXADATA VALUES('MEDIA LAB RECORD')"; key enter
-  step "inserted" and "QXADATA" 90s
+    fill "Selection or command" "UPDDTA FILE(ZQAX4K1/QXADATA) MBR(QXADATA)"; key enter
+  step "WORK WITH DATA IN A FILE" and "ENTRY" and "F10=Entry" 90s
+    fill "QXADATA:" "MEDIA LAB RECORD"; key enter
+  step "WORK WITH DATA IN A FILE" and "ENTRY" 30s
+    sleep 2s; key f3
+  step "AS/400 Main Menu" 2m
+    fill "Selection or command" "DSPPFM FILE(ZQAX4K1/QXADATA) MBR(QXADATA)"; key enter
+  step "Display Physical File Member" and "MEDIA LAB RECORD" 2m
     key f3
   step "AS/400 Main Menu" 2m
     fill "Selection or command" "PWRDWNSYS OPTION(*IMMED) RESTART(*NO)"; key enter

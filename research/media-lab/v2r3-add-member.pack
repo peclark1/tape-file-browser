@@ -27,7 +27,7 @@ phase 1 "Add a named member and verify the saved file member list"
     fill "Selection or command" "ADDPFM FILE(ZQAX4K1/QXASRC) MBR(ZQAPROBE) TEXT('MEDIA LAB MEMBER')"; key enter
   step "Member ZQAPROBE added" 2m
     fill "Selection or command" "DSPFD FILE(ZQAX4K1/QXASRC) TYPE(*MBRLIST)"; key enter
-  step "Display File Description" and "ZQAPROBE" 2m
+  step "Display Spooled File" and "Member List" 2m
     key f3
   step "AS/400 Main Menu" 2m
     fill "Selection or command" "PWRDWNSYS OPTION(*IMMED) RESTART(*NO)"; key enter

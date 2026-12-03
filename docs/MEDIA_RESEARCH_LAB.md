@@ -38,7 +38,7 @@ credentials and keep all transcripts private.
    compare actual DSPLIB observations before assigning binary semantics.
 
 Follow-on packs provide isolated `delete-library`, `source-file`,
-`fixed-file`, `add-member`, `rename-member` and `insert-record` cases for `run-pair --experiment`. Stage each preceding
+`fixed-file`, `add-member`, `rename-member`, `folder` and `insert-record` cases for `run-pair --experiment`. Stage each preceding
 treatment checkpoint as the baseline for the next operation. Each pack
 requires an independently verified guest confirmation and a clean STOP.
 The creation and deletion cases below were verified against the guest. Further
@@ -136,3 +136,52 @@ no-operation control and three independent treatments.
 These file format references are FCB name evidence. This fixture
 did not produce independently corroborated literal format addresses.
 The original disk images remained separate from the QA copies.
+
+### Member and folder evidence
+
+OS/400 confirmed `ADDPFM MBR(ZQAPROBE)` on the staged source file.
+On this release `DSPFD TYPE(*MBRLIST)` opened **Display Spooled File**
+with a **Member List**. The successful rerun validated that screen and
+kept a clean checkpoint. The explorer recovered the new 0D/50 member
+cursor only in the treatment. Its five logical pages occupied a
+four-sector and a one-sector extent on unit 1, beginning at physical
+sector 1,192,152. Three of those sectors intersected the treatment-only
+candidate set. A separate native test established that the source file
+had no default `QXASRC` member by that name.
+
+For `CRTFLR FLR(ZQALAB)`, OS/400 displayed the new folder in WRKFLR,
+then powered off normally. The control had 18 recovered folder
+primaries and no `ZQALAB` anchor. The treatment had 19 and a complete
+`ZQALAB` anchor chain at unit 1 sector 1,326,688. This validates the
+observed top-level QDOC relationship on this dataset. Deeper path
+variants and the PowerPC IFS remain independently gated.
+
+### Database fixture preparation
+
+The fixed-file checkpoint contains the 16-byte QXADATA format and its
+member cursor. The command catalog retained a STRSQL primary in the
+downlevel QSYSV2R2M0 library, but the V2R3 interactive guest reported the
+command unavailable through its library list. This is an independent
+example of a physically recovered object that is unavailable to the
+running system's command environment. A speculative INZPFM parameter
+value was also rejected and produced no checkpoint.
+
+V2R3 executed UPDDTA on the disposable file and presented the temporary
+DFU **WORK WITH DATA IN A FILE** view in **ENTRY** mode. The insert pack
+uses that actual screen and checks the result through DSPPFM before
+powering off. The `records` verifier requires an exact CP037 string or
+hexadecimal value, excludes the default entry, and reports only the
+matching saved ordinal and status. IBM's command reference describes
+the temporary DFU model separately from the V2R3 experiment.
+[IBM UPDDTA reference](https://www.ibm.com/docs/en/i/7.5.0?topic=ssw_ibm_i_75%2Fcl%2Fupddta.htm)
+
+### Instrumentation boundary
+
+Current Solstice provides CISC debugger checkpoints with copy-on-write
+disk layers and a `disk_writes = "new"` destination. This lab uses the
+verified native QA kept-machine copy path for replayable clean shutdown
+comparisons. It retains the native STOP event, the console evidence and
+the complete sector delta. To revisit SMVT/ASDE, use CISC inspection
+and a checkpoint around the suspected directory restore, then require a
+repeated read of the proposed root on independent clean copies. Sector
+change concentration or an embedded name alone is insufficient.

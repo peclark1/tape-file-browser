@@ -78,6 +78,7 @@ TREATMENTS = {
     "source-file": "v2r3-create-source.pack",
     "fixed-file": "v2r3-create-fixed-file.pack",
     "insert-record": "v2r3-insert-fixed-record.pack",
+    "folder": "v2r3-create-folder.pack",
     "add-member": "v2r3-add-member.pack",
     "rename-member": "v2r3-rename-member.pack",
 }
@@ -209,7 +210,7 @@ def check_records(vm, target, payload, native_reader):
         matches = []
         for offset in range(0, reader.readable_entries, WINDOW_ENTRIES):
             for record in reader.window(offset).records:
-                if record.data == payload:
+                if record.ordinal and record.data == payload:
                     matches.append(dict(ordinal=record.ordinal, status=f"{record.status:02X}"))
         media.assert_unchanged()
         return dict(readable_entries=reader.readable_entries, matches=matches, warning=reader.warning)
