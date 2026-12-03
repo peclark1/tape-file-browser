@@ -204,3 +204,5 @@ implementation remains launchable behind an environment flag.
 - Accept the replacement through interactive use on the intended archives,
   including keyboard navigation and missing-content cases. Continue
   independent CISC release and RISC/IFS validation.
+
+The later desktop and B10 checkpoint is recorded in [AS/400 desktop explorer and storage milestone](MEDIA_DESKTOP_MILESTONE.md).

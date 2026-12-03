@@ -1,0 +1,26 @@
+release V1R1
+let USER = env SOLSTICE_LAB_USER
+grace 30s
+on "Verification of System Password Failed" field 1 "2"; key enter
+on "Bypass the System Password" key f9
+on "IPL or Install the System" field 1 "1"; key enter
+on "IPL Options" key enter
+on "Edit Rebuild of Access Paths" key enter
+on "Display Messages" key enter
+on title "End of Job" and "Subsystem ending immediately" key enter
+on title "Sign On" and "Password" fail "This disposable seed requires an independently known lab credential"
+on title "Sign On" and not "Password" field 1 $USER; key enter
+wait "IPL Step in Progress"
+phase 1 "Check the V1R1 QSYS38/ADDAJE command prompt"
+  from baseline
+  boot B N
+  budget 16m
+  stall 6m
+  step "AS/400 Main Menu" 13m
+    fill "Selection or command" "QSYS38/ADDAJE"; key f4
+  step "Add Autostart Job Entry" and "Job description" 45s
+    key f12
+  step "AS/400 Main Menu" 45s
+    fill "Selection or command" "PWRDWNSYS OPTION(*IMMED) RESTART(*NO)"; key enter
+  end exit GUEST
+  keep prompt

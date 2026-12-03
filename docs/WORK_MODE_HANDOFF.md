@@ -4,6 +4,18 @@
 
 **Status checked:** October 10, 2026 (US Central), against GitHub PR details. Verify live status before acting.
 
+## Desktop explorer and B10 storage milestone
+
+The [desktop milestone](MEDIA_DESKTOP_MILESTONE.md) tracks the V1R1
+acceptance fixture and research. Use the existing
+`feature/media-explorer-workspace` and `feature/media-architecture` branches.
+The persistent navigation tree and retained tabs were exercised on real
+source members. Native V1R1 SST confirmed the three-unit configuration
+and its ASP. A clean IPL eliminated 591 candidate conflicts. CISC watches
+observed live reads and writes in the two address classes. The conflict
+safeguard is still conservative. The next storage gate is to link native
+directory selection to a repeatable physical read from a clean disk set.
+
 ## AS/400 Media Explorer architecture — December 3, 2026
 
 The [architectural reassessment](MEDIA_ARCHITECTURE.md) records the current

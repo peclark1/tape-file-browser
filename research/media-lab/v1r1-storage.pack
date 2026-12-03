@@ -1,0 +1,35 @@
+release V1R1
+let USER = env SOLSTICE_LAB_USER
+grace 30s
+on "Verification of System Password Failed" field 1 "2"; key enter
+on "Bypass the System Password" key f9
+on "IPL or Install the System" field 1 "1"; key enter
+on "IPL Options" key enter
+on "Edit Rebuild of Access Paths" key enter
+on "Display Messages" key enter
+on title "End of Job" and "Subsystem ending immediately" key enter
+on title "Sign On" and "Password" fail "This disposable seed requires an independently known lab credential"
+on title "Sign On" and not "Password" field 1 $USER; key enter
+wait "IPL Step in Progress"
+on "Press Enter to continue ending SST" key enter
+phase 1 "Record native V1R1 ASP and disk membership"
+  from baseline
+  boot B N
+  budget 16m
+  stall 6m
+  step "AS/400 Main Menu" 13m
+    fill "Selection or command" "STRSST"; key enter
+  step title "System Service Tools (SST)" and "Work with disk devices" 40s
+    field 1 "3"; key enter
+  step title "Work with Disk Devices" 40s
+    field 1 "1"; key enter
+  step title "Display Disk Configuration" and "ASP" and "Serial" 40s
+    key f12
+  step title "Work with Disk Devices" 40s
+    field 1 "5"; key enter
+  step title "System Service Tools (SST)" 40s
+    field 1 "71"; key enter
+  step "AS/400 Main Menu" 60s
+    fill "Selection or command" "PWRDWNSYS OPTION(*IMMED) RESTART(*NO)"; key enter
+  end exit GUEST
+  keep storage
