@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 
 from as400_discovery import identify, selection_warnings
-from as400_guest_catalog import GuestCatalog, capture_frames, capture_object
+from as400_guest_catalog import GuestCatalog, capture_disk_configuration, capture_frames, capture_object
 from as400_media import DiskSet, DiskSpec
 from as400_semantics import Interpreter
 from test_message_workflows import fixture as message_index, record as message_record
@@ -17,6 +17,28 @@ from test_type_capabilities import Image, obj
 
 
 class MediaArchitectureTests(unittest.TestCase):
+    def test_native_storage_observations_follow_exact_images(self):
+        screen = [
+            "Display Disk Configuration",
+            "     Serial                         Amount              Checksum",
+            "ASP  Number      Unit  Type  Model   Used   Address    Protection",
+            "  1   00-1234567   1   6100   015   44.75%  0010-0100      No",
+            "      00-2345678   2   6100   015   37.80%  0010-0200",
+        ]
+        assignments = capture_disk_configuration([screen])
+        self.assertEqual(assignments["2"], {"asp": 1, "serial": "00-2345678", "type": "6100", "model": "015"})
+        a, b = "a" * 64, "b" * 64
+        disks = SimpleNamespace(fingerprints=lambda: {"1": b, "2": a})
+        with TemporaryDirectory() as root:
+            path = Path(root) / "storage.json"
+            path.write_text(json.dumps(dict(version=1, release="V1R1", units={"1": a, "2": b},
+                                             objects=[], storage=assignments)))
+            catalog = GuestCatalog.load(path, disks)
+            self.assertEqual(catalog.storage["1"]["unit"], "2")
+            self.assertEqual(catalog.storage["2"]["unit"], "1")
+            with self.assertRaisesRegex(ValueError, "unit assignments differ"):
+                GuestCatalog.load(path, disks, "V1R1")
+
     @unittest.skipUnless(os.environ.get("SOLSTICE_DASD_READER") and shutil.which("qemu-img"),
                          "native reader and qemu-img required")
     def test_native_range_reads_only_requested_bytes(self):

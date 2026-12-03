@@ -289,6 +289,33 @@ class DiskSet(DASDImage):
             counts["same_interval" if len(spans) == 1 else "partial_overlap"] += 1
         return {"groups": dict(counts), "withheld_by_unit": dict(by_unit)}
 
+    def overlap_evidence(self):
+        """Profile withheld candidates without selecting a copy or returning its payload."""
+        self.assert_unchanged()
+        prefixes, orders = Counter(), Counter()
+        zero_pages, contiguous, longest = 0, 0, 0
+        for group in overlap_groups(self.ambiguous):
+            self._checkpoint()
+            run = 1
+            previous = None
+            for extent in sorted(group, key=lambda item: item.start_lba):
+                prefixes[f"{extent.virtual_address >> 40:02X}"] += 1
+                orders[extent.pages] += 1
+                if extent.pages == 1:
+                    zero_pages += not any(self.read_sector(extent.start_lba).data)
+                location = self.location(extent.start_lba)
+                if previous and location == (previous[0], previous[1] + 1):
+                    run += 1
+                    contiguous += 1
+                else:
+                    run = 1
+                longest = max(run, longest)
+                previous = location
+        self.assert_unchanged()
+        return {"address_high_bytes": dict(prefixes), "extent_pages": dict(orders),
+                "zero_single_page_payloads": zero_pages, "adjacent_sectors_in_group": contiguous,
+                "longest_adjacent_run": longest}
+
     def index(self):
         """Recover bounded CISC storage and object evidence once per session."""
         self.assert_unchanged()

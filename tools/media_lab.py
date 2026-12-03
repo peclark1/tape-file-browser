@@ -20,7 +20,7 @@ from as400_disk_container import (QCOW_MAGIC, logical_disk, qcow_size, reserve_d
                                   reserve_vm, signature)
 from as400_dasd import SECTOR_SIZE
 from as400_discovery import identify, selection_warnings
-from as400_guest_catalog import capture_frames, capture_object
+from as400_guest_catalog import capture_disk_configuration, capture_frames, capture_object, object_descriptions
 from as400_media import DiskSet, DiskSpec
 from as400_records import WINDOW_ENTRIES
 from as400_semantics import Interpreter
@@ -29,9 +29,6 @@ from as400_semantics import Interpreter
 def semantic_catalog(checkpoint, output, selection=()):
     """Export the allowlisted semantic experiment values, bound to its kept media."""
     verify_checkpoint(checkpoint)
-    output = output.absolute()
-    if output.resolve().is_relative_to(checkpoint.resolve()):
-        raise ValueError("Write the catalog outside the checkpoint VM")
     transcript = checkpoint.parent.parent / "phase-1" / "console.txt"
     frames = list(capture_frames(transcript.read_text(encoding="utf-8")))
     targets = selection or (("ZQAX4K1/ZQASEMDA", "*DTAARA"), ("ZQAX4K1/ZQASEMJB", "*JOBD"))
@@ -43,14 +40,58 @@ def semantic_catalog(checkpoint, output, selection=()):
         objects.append(capture_object(frames, library, name, family))
     with reserve_vm(checkpoint), DiskSet([DiskSpec(unit, path) for unit, path in disk_paths(checkpoint).items()],
                                         semantic=False) as disks:
-        fingerprints = disks.fingerprints()
-        if not fingerprints or any(item is None for item in fingerprints.values()):
-            raise ValueError("The catalog requires every configured image")
-        document = {"version": 1, "release": "V2R3", "units": fingerprints, "objects": objects}
-        fd = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as entry:
-            json.dump(document, entry, indent=2)
-            entry.write("\n")
+        write_catalog(checkpoint, output, disks, "V2R3", objects)
+
+
+def write_catalog(checkpoint, output, disks, release, objects, *, storage=None):
+    output = output.absolute()
+    if output.resolve().is_relative_to(checkpoint.resolve()):
+        raise ValueError("Write the catalog outside the checkpoint VM")
+    fingerprints = disks.fingerprints()
+    if not fingerprints or any(item is None for item in fingerprints.values()):
+        raise ValueError("The catalog requires every configured image")
+    document = {"version": 1, "release": release, "units": fingerprints, "objects": objects}
+    if storage is not None:
+        if set(storage) != set(fingerprints):
+            raise ValueError("The V1R1 SST unit inventory differs from the kept VM configuration")
+        document["storage"] = storage
+    fd = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as entry:
+        json.dump(document, entry, indent=2)
+        entry.write("\n")
+
+
+def description_catalog(checkpoint, identity, output, native_reader):
+    """Recover a guest-created object outfile using its saved database schema."""
+    verify_checkpoint(checkpoint)
+    target = parse_identity(identity)
+    if not target["member"]:
+        raise ValueError("Select the outfile member as LIB/FILE(MEMBER)")
+    summary = checkpoint.parent.parent / "summary.json"
+    release = json.loads(summary.read_text(encoding="utf-8"))["release"]
+    with reserve_vm(checkpoint), DiskSet([DiskSpec(unit, path) for unit, path in disk_paths(checkpoint).items()],
+                                        native_reader=native_reader) as disks:
+        inventory = disks.index()
+        members = [member for member in inventory.members(library=target["library"], file_name=target["object"])
+                   if member.member_name == target["member"]]
+        if len(members) != 1:
+            raise ValueError("The object-description outfile member must have a unique recovered identity")
+        objects = object_descriptions(Browser(disks), members[0], release)
+        write_catalog(checkpoint, output, disks, release, objects)
+        return len(objects)
+
+
+def storage_catalog(checkpoint, output):
+    verify_checkpoint(checkpoint)
+    run = checkpoint.parent.parent
+    release = json.loads((run / "summary.json").read_text(encoding="utf-8"))["release"]
+    if not re.fullmatch(r"V1R1(?:M\d+)?", release):
+        raise ValueError("This storage catalog parser is validated for V1R1")
+    storage = capture_disk_configuration(capture_frames((run / "phase-1/console.txt").read_text(encoding="utf-8")))
+    with reserve_vm(checkpoint), DiskSet([DiskSpec(unit, path) for unit, path in disk_paths(checkpoint).items()],
+                                        semantic=False) as disks:
+        write_catalog(checkpoint, output, disks, release, [], storage=storage)
+    return len(storage)
 
 
 def watch_summary(debug_log, qa_summary, from_step, to_step, address, length):
@@ -87,8 +128,8 @@ def stage(source, target, solstice):
         chassis = source / "chassis.toml"
         config = tomllib.loads(chassis.read_text(encoding="utf-8"))
         model = config.get("machine", {}).get("model")
-        if model != "D02" or set(config.get("station", {})) != {"0.0"}:
-            raise ValueError("The V2R3 lab requires a D02 baseline with one local console at 0.0")
+        if model not in {"B10", "D02"} or set(config.get("station", {})) != {"0.0"}:
+            raise ValueError("Use a B10 or D02 baseline with one local console at 0.0")
         disks = []
         for unit, disk in config["disk_unit"].items():
             relative = Path(disk["image"])
@@ -196,6 +237,7 @@ def disk_audit(paths, reader, *, vm=None, member=None, probe_only=False):
         inventory = disks.index()
         output.update(libraries=len(inventory.libraries), objects=len(inventory.objects),
                       withheld_extents=len(disks.ambiguous), overlaps=disks.overlap_summary(),
+                      overlap_evidence=disks.overlap_evidence(),
                       fingerprints=disks.fingerprints())
         if member:
             wanted = parse_identity(member)
@@ -366,6 +408,14 @@ def main():
     catalog.add_argument("checkpoint", type=Path)
     catalog.add_argument("output", type=Path)
     catalog.add_argument("--object", action="append", nargs=2, metavar=("LIB/NAME", "TYPE"))
+    descriptions = commands.add_parser("description-catalog", help="read a native object-description outfile")
+    descriptions.add_argument("checkpoint", type=Path)
+    descriptions.add_argument("member", help="the outfile member as LIB/FILE(MEMBER)")
+    descriptions.add_argument("output", type=Path)
+    descriptions.add_argument("--native-reader", type=Path)
+    storage = commands.add_parser("storage-catalog", help="bind a V1R1 SST disk configuration to its checkpoint")
+    storage.add_argument("checkpoint", type=Path)
+    storage.add_argument("output", type=Path)
     audit = commands.add_parser("disk-audit", help="identify disks and report withheld overlaps without exporting contents")
     selection = audit.add_mutually_exclusive_group(required=True)
     selection.add_argument("--vm", type=Path)
@@ -390,6 +440,10 @@ def main():
         print(json.dumps(check_records(args.checkpoint, args.member, payload, args.native_reader), indent=2))
     elif args.command == "semantic-catalog":
         semantic_catalog(args.checkpoint, args.output, args.object)
+    elif args.command == "description-catalog":
+        print(description_catalog(args.checkpoint, args.member, args.output, args.native_reader))
+    elif args.command == "storage-catalog":
+        print(storage_catalog(args.checkpoint, args.output))
     elif args.command == "disk-audit":
         paths = {str(i): path for i, path in enumerate(args.images or (), 1)}
         print(json.dumps(disk_audit(paths, args.native_reader, vm=args.vm, member=args.member,

@@ -1,6 +1,8 @@
 """Presentation-independent views over offline and guest-observed values."""
 
 from dataclasses import dataclass, replace
+from datetime import datetime
+from fnmatch import fnmatchcase
 from typing import Literal
 
 from as400_capabilities import decode_character_data_area, read_prefix
@@ -9,7 +11,7 @@ from as400_config import device_identity_candidates
 from as400_dasd import decode_format_fields, SOURCE_ENTRY_LENGTH, SOURCE_RECORD_DATA_LENGTH
 from as400_jobs import job_description_names
 from as400_messages import MAX_PRIMARY, WINDOW, decode_message_index, read_message_record
-from as400_records import RecordUnavailable, field_value
+from as400_records import WINDOW_ENTRIES, RecordUnavailable, field_value, status_label
 
 Scalar = str | int | bool
 State = Literal["ready", "partial", "empty", "missing", "unsupported", "ambiguous", "error"]
@@ -36,6 +38,14 @@ class Table:
     columns: tuple[str, ...]
     rows: tuple[tuple[Scalar, ...], ...]
     evidence: Evidence
+    column_details: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class SourceLine:
+    sequence: str
+    date: str | None
+    text: str
 
 
 @dataclass(frozen=True)
@@ -50,6 +60,9 @@ class ObjectView:
     format_choices: tuple[str, ...] = ()
     next_record: int | None = None
     format_index: int | None = None
+    source_lines: tuple[SourceLine, ...] = ()
+    advanced_table: Table | None = None
+    previous_record: int | None = None
 
 
 class Interpreter:
@@ -67,14 +80,56 @@ class Interpreter:
         return tuple(Property(name, label, value, evidence, kind)
                      for name, label, value, kind in items)
 
+    def metadata(self, obj):
+        """Shared identity and storage-backed facts for lists and details."""
+        values = list(self.properties(
+            self.evidence("Saved object identity"), ("name", "Name", obj.name, "text"),
+            ("type", "Object type", obj.external_type_hint or "Unknown object type", "text")))
+        if obj.library_name:
+            values.extend(self.properties(self.evidence("Recovered library relationship"),
+                                          ("library", "Library", obj.library_name, "reference")))
+        segment = getattr(obj, "segment", None)
+        if segment:
+            mapped_bytes = sum(extent.pages for extent in segment.extents) * 512
+            values.extend(self.properties(self.evidence("Recovered primary extents"),
+                                          ("mapped_bytes", "Primary bytes", mapped_bytes, "integer")))
+        if self.guest_catalog:
+            common = {"object_attribute", "description", "created", "changed", "object_size", "object_asp"}
+            values.extend(item for item in self.guest_catalog.properties_for(obj, self.browser)
+                          if item.name in common)
+        return tuple(values)
+
+    def member_metadata(self, member, *, include_records=False):
+        values = {"name": member.member_name}
+        try:
+            info = self.browser.member_info(member)
+        except (ValueError, OSError):
+            info = None
+        if info:
+            values.update(source_type=info.member_type or None, description=info.text or None,
+                          created=self.timestamp(info.created), changed=self.timestamp(info.source_change))
+        if include_records:
+            try:
+                reader = self.browser.reader(member)
+                values.update(saved_entries=max(0, reader.readable_entries - 1),
+                              record_length=reader.layout.record_length)
+                names = {ref.format_object.name for ref in self.browser.formats(member)}
+                if len(names) == 1:
+                    values["record_format"] = next(iter(names))
+            except (ValueError, OSError):
+                pass
+        return values
+
+    @staticmethod
+    def timestamp(value):
+        try:
+            return datetime.fromisoformat(value).isoformat(sep=" ")
+        except (ValueError, TypeError):
+            return None
+
     def view(self, obj, *, start=0, format_index=None):
         self.image.assert_unchanged()
-        identity = self.properties(
-            self.evidence("Saved object identity"), ("name", "Name", obj.name, "text"),
-            ("type", "Object type", obj.external_type_hint or "Unknown object type", "text"))
-        if obj.library_name:
-            identity += self.properties(self.evidence("Recovered library relationship"),
-                                        ("library", "Library", obj.library_name, "reference"))
+        identity = self.metadata(obj)
         try:
             view = self._content(obj, start, format_index)
         except RecordUnavailable as error:
@@ -82,7 +137,9 @@ class Interpreter:
         except (ValueError, OSError) as error:
             view = ObjectView("error", f"Could not interpret this object. {error}")
         self.image.assert_unchanged()
-        guest = self.guest_catalog.properties_for(obj, self.browser) if self.guest_catalog else ()
+        identity_names = {value.name for value in identity}
+        guest = tuple(item for item in self.guest_catalog.properties_for(obj, self.browser)
+                      if item.name not in identity_names) if self.guest_catalog else ()
         observed = {value.name: value for value in guest}
         saved = tuple(replace(value, label=f"{value.label} (saved)") if value.name in observed else value
                       for value in view.properties
@@ -95,6 +152,32 @@ class Interpreter:
 
     def prefix(self, obj, limit):
         return read_prefix(self.image, obj.segment, limit)
+
+    def search(self, query, include_source=False):
+        if query.casefold().startswith("doc:"):
+            pattern = query[4:].strip().casefold()
+            if not pattern:
+                return
+            for link in self.browser.documents():
+                path = link.path.casefold()
+                if link.complete and (pattern in path or fnmatchcase(path, pattern)):
+                    yield link.object, "Document path " + link.path
+            return
+        seen = set()
+        for obj, reason in self.browser.search(query, source=include_source):
+            seen.add(id(obj))
+            yield obj, reason
+        if self.guest_catalog and "/" not in query and "(" not in query:
+            needle = query.casefold()
+            for (library, name, family), values in self.guest_catalog.entries.items():
+                if not any(item.name in {"description", "object_attribute"}
+                           and needle in str(item.value).casefold() for item in values):
+                    continue
+                matches = (self.browser.libraries_by_name[name] if family == "*LIB" else
+                           [obj for obj in self.browser.by_library[library]
+                            if obj.name == name and obj.external_type_hint == family])
+                if len(matches) == 1 and id(matches[0]) not in seen:
+                    yield matches[0], "OS/400 description or attribute"
 
     def _content(self, obj, start, format_index):
         if obj.is_member_cursor:
@@ -202,8 +285,8 @@ class Interpreter:
             properties += self.properties(
                 evidence, ("member_type", "Source type", info.member_type, "text"),
                 ("description", "Description", info.text, "text"),
-                ("created", "Created", info.created, "text"),
-                ("source_change", "Source changed", info.source_change, "text"))
+                ("created", "Created", self.timestamp(info.created), "date"),
+                ("source_change", "Source changed", self.timestamp(info.source_change), "date"))
         try:
             reader = self.browser.reader(obj)
         except RecordUnavailable as error:
@@ -220,8 +303,13 @@ class Interpreter:
             if source:
                 text = "\n".join(f"{record.sequence_display}  {record.source_date}  "
                                  f"{record.text_raw.decode('cp037')}" for record in source.records)
+                lines = tuple(SourceLine(record.sequence_display,
+                                         record.source_date if record.source_date.isdecimal()
+                                         and record.source_date != "000000" else None,
+                                         record.text_raw.decode("cp037")) for record in source.records)
                 return ObjectView("partial" if source.warning else "ready", source.warning,
-                                  properties, text=text, evidence=evidence, export_kinds=("source",))
+                                  properties, text=text, evidence=evidence, export_kinds=("source",),
+                                  source_lines=lines)
             if info and info.member_type:
                 return ObjectView("unsupported", "Saved rows could not be validated as source lines.",
                                   properties, evidence=evidence)
@@ -241,18 +329,37 @@ class Interpreter:
                        "Records are present, but their saved field definitions are unavailable.")
             return ObjectView("partial", message, properties, evidence=evidence,
                               export_kinds=("records-json", "records-binary"), format_choices=names)
-        fields = decode_format_fields(self.prefix(refs[format_index].format_object, 65536),
-                                      record_length=reader.layout.record_length)
+        fields = self.record_fields(reader, refs[format_index])
         if not fields:
             return ObjectView("unsupported", "This saved record format has no supported fields.",
                               properties, evidence=evidence, format_choices=names)
         window = reader.window(start)
         table = Table(("Record", *(field.name for field in fields)),
                       tuple((rec.ordinal, *(field_value(field, rec.data) for field in fields))
-                            for rec in window.records if rec.ordinal != 0),
-                      self.evidence("Saved records interpreted with their recovered field format"))
-        return ObjectView("partial" if window.warning else "ready", window.warning, properties,
+                            for rec in window.records if rec.ordinal and rec.status == 0x80),
+                      self.evidence("Saved records interpreted with their recovered field format"),
+                      ("Saved record ordinal", *(f"{field.type_name} · {field.storage_length} bytes"
+                                                f" · scale {field.decimal_positions}" for field in fields)))
+        notice = window.warning
+        if window.records and not table.rows:
+            notice = (notice + " No live entries on this page. Saved entries are available under Advanced records.").strip()
+        advanced = Table(("Ordinal", "Saved status", "Original bytes"),
+                         tuple((rec.ordinal, status_label(rec), rec.data.hex(" ")) for rec in window.records),
+                         evidence)
+        return ObjectView("partial" if notice else "ready", notice, properties,
                           table=table, evidence=evidence,
                           export_kinds=("records-csv", "records-json", "records-binary"),
                           format_choices=names, format_index=format_index,
-                          next_record=window.stop if window.stop < window.readable_entries and window.stop > start else None)
+                          next_record=window.stop if window.stop < window.readable_entries and window.stop > start else None,
+                          advanced_table=advanced, previous_record=max(0, start - WINDOW_ENTRIES) if start else None)
+
+    def record_fields(self, reader, reference):
+        return decode_format_fields(self.prefix(reference.format_object, 65536),
+                                    record_length=reader.layout.record_length)
+
+    def find_record_page(self, obj, format_index, query, start):
+        reader = self.browser.reader(obj)
+        fields = self.record_fields(reader, self.browser.formats(obj)[format_index])
+        match = self.browser.find_record(reader, fields, query, start=start, live_only=True)
+        if match is not None:
+            return match // WINDOW_ENTRIES * WINDOW_ENTRIES, match

@@ -5,6 +5,7 @@ from collections import defaultdict
 import csv
 import errno
 from dataclasses import dataclass, replace
+from fnmatch import fnmatchcase
 import io
 import json
 import os
@@ -137,6 +138,8 @@ class Browser:
         if not needle:
             return
         matches = 0
+        qualified_query = "/" in needle or "(" in needle
+        generic = "*" in needle or "?" in needle
         for obj in self.inventory.objects:
             self.disks._checkpoint()
             values = [obj.name, obj.library_name or "", obj.external_type_hint or "", obj.type_code]
@@ -147,14 +150,21 @@ class Browser:
                 qualified = obj.name
             if obj.library_name:
                 values.append(f"{obj.library_name}/{qualified}")
-            if obj.is_member_cursor and "/" not in needle and not any(needle in value.casefold() for value in values):
+            def match(value):
+                folded = value.casefold()
+                return folded == needle or (fnmatchcase(folded, needle) if generic else needle in folded)
+            if qualified_query:
+                values = [qualified, f"{obj.library_name}/{qualified}" if obj.library_name else ""]
+                if obj.is_member_cursor and "(" not in needle:
+                    continue
+            if obj.is_member_cursor and not qualified_query and not any(match(value) for value in values):
                 try:
                     info = self.member_info(obj)
                 except (ValueError, OSError):
                     info = None
                 if info:
                     values.append(info.text)
-            if any(needle in value.casefold() for value in values):
+            if any(match(value) for value in values):
                 reason = "Name, type, library or description"
             elif source and obj.is_member_cursor:
                 try:
@@ -173,7 +183,7 @@ class Browser:
                 break
         self.disks.assert_unchanged()
 
-    def find_record(self, reader, fields, query, *, start=0):
+    def find_record(self, reader, fields, query, *, start=0, live_only=False):
         """Find the next saved ordinal using decoded values or raw hex."""
         wanted = query.strip().casefold()
         if not wanted:
@@ -182,6 +192,8 @@ class Browser:
         for offset in range(max(0, start), reader.readable_entries, WINDOW_ENTRIES):
             self.disks._checkpoint()
             for entry in reader.window(offset).records:
+                if live_only and (entry.ordinal == 0 or entry.status != 0x80):
+                    continue
                 if compact in entry.data.hex() or any(
                     wanted in str(field_value(field, entry.data)).casefold() for field in fields
                 ):
@@ -239,7 +251,8 @@ class Browser:
         self.disks.assert_unchanged()
         return info, payload
 
-    def export(self, obj, kind, destination, *, format_obj=None, source_set="", target_release=None):
+    def export(self, obj, kind, destination, *, format_obj=None, source_set="", target_release=None,
+               source_members=None):
         """Create a new, private directory containing extracted content and its manifest."""
         destination = Path(destination).absolute()
         parent = destination.parent.resolve(strict=True)
@@ -253,6 +266,10 @@ class Browser:
         bulk = kind == "sources"
         candidates = (self.members(obj) if obj.type_code == "19/01"
                       else [member for member in self.library_objects(obj) if member.is_member_cursor]) if bulk else [obj]
+        if source_members is not None:
+            if not bulk or any(member not in candidates for member in source_members):
+                raise ValueError("The selected members must belong to the exported file or library")
+            candidates = tuple(member for member in candidates if member in source_members)
         with private_export(destination) as directory:
             for member in candidates:
                 self.disks._checkpoint()
