@@ -185,8 +185,13 @@ the temporary DFU model separately from the V2R3 experiment.
 
 UPDDTA rejected the source physical file with “is not a data file.” The
 source schema and member allocation experiments are complete for this
-fixture. A controlled source-line insertion needs the Source Entry
-Utility or another V2R3-supported source-file facility.
+fixture. The Source Entry Utility opened the synthetic member in a disposable
+guest. The QA operator found no editable field at row 4, column 3 on
+the observed Beginning of data line. The attempted insertion stopped
+before writing a line. The next experiment needs the V2R3 editor's actual
+5250 input-field map or another supported source-file facility.
+[IBM's later SEU prefix-command example](https://www.redbooks.ibm.com/redbooks/pdfs/sg246208.pdf#page=644)
+provides a comparison for the V2R3 form.
 
 The corrected V2R3 DFU run added one record, confirmed the observed
 **End Data Entry** screen, independently displayed `MEDIA LAB RECORD`

@@ -14,6 +14,17 @@ QCOW2 adapter live on separate feature branches. See the
 [API and branch audit](MEDIA_EXPLORER.md) and
 [reproducible research ledger](MEDIA_RESEARCH_LAB.md).
 
+The GUI and headless APIs were exercised on real V2R3 raw and QCOW2 disk
+sets. Local regressions covered missing units, overlaps, conversion,
+cancellation and export. Independently controlled V2R3 guest experiments
+corroborated library create/delete, fixed and source file creation,
+member add/rename, QDOC folder identity, and fixed-record insertion,
+replacement, and clearing. The controlled fixed record was also verified
+in the Qt browser and JSON export. Original archive fingerprints matched
+before and after the checks. The SEU input-field probe, controlled
+allocation and keyed-field experiments, and unverified release-specific
+layouts remain in the research ledger.
+
 ## Ranked queue follow-on physical evidence — October 11, 2026
 
 On the original extracted read-only Mark V2R3 and Pete B10 images, a bounded first-primary scan of MI 0E/0C `*JOBSCD` found one Mark candidate `QDFTJOBSCD` at LBA 1,751,104 and none on Pete. Its actual first primary starts +0x100 with `64 00 01 D0 00 14`, unlike supported archival-index header variants; three physically nearby virtual pages (0, 1, 2) were observed, and reassembled bytes at the known other-index +0x420/+0x42A candidate root/page-size positions are zero. **Do not** reuse the existing machine-index parser merely from type similarity; the absence of a root at this location is not proof the scheduling structure is empty. Keep JOBSCD queued pending a supported layout and exact saved-key boundaries. One Mark 02/02 `*SQLPKG` physical primary `QSQLPKG2` was observed at LBA 1,810,462, none Pete; no SQLPKG field meanings are inferred. These are physical observations, *not* production recovered-object acceptance. Next inspect a corroborated period-specific SQLPKG structure or continue another ranked family with a validated user workflow.
