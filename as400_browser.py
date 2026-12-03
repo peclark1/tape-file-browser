@@ -10,7 +10,8 @@ from pathlib import Path
 import re
 import tempfile
 
-from as400_dasd import decode_standard_source_stream, SOURCE_ENTRY_LENGTH, SOURCE_RECORD_DATA_LENGTH
+from as400_dasd import (RecoveredObject, SourceRecord, decode_standard_source_stream,
+                        SOURCE_ENTRY_LENGTH, SOURCE_RECORD_DATA_LENGTH)
 from as400_documents import (_dlo_export_pair, _load_qaosss14_anchor_records, _qaosss14_key_index,
                              _qaosss14_link_index, _qaosss14_object_info)
 from as400_records import RecordReader, StorageCatalog, WINDOW_ENTRIES, field_value
@@ -18,13 +19,13 @@ from as400_records import RecordReader, StorageCatalog, WINDOW_ENTRIES, field_va
 
 @dataclass(frozen=True)
 class SourceContent:
-    records: tuple
+    records: tuple[SourceRecord, ...]
     warning: str
 
 
 @dataclass(frozen=True)
 class DocumentLink:
-    object: object
+    object: RecoveredObject
     path: str
     complete: bool
     evidence: str
@@ -252,12 +253,15 @@ class Browser:
                             output.write(payload)
                 exported.append(dict(library=member.library_name, object=member.name,
                                      file=member.member_file_name or None, member=member.member_name or None,
-                                     **details))
+                                     primary_extents=self.disks.provenance(member.segment), **details))
             self.disks.assert_unchanged()
             if not any("encoding" in row for row in exported):
                 raise ValueError("No selected member contained validated source records")
+            images = [dict(unit=unit.spec.unit, name=Path(unit.spec.path).name if unit.spec.path else None,
+                           container=unit.container or None, sectors=unit.sector_count,
+                           sha256=fingerprints[unit.spec.unit]) for unit in self.disks.units]
             manifest = dict(source=source_set, release=self.disks.release, target_release=target_release,
-                            disk_sha256=fingerprints, disk_set_issues=self.disks.issues,
+                            disks=images, disk_set_issues=self.disks.issues,
                             completeness="Recovered content only; system-wide completeness is unverified",
                             extraction_kind=kind, entries=exported)
             (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -319,7 +323,7 @@ class Browser:
                     if not first:
                         output.write(b",\n")
                     output.write(json.dumps(dict(ordinal=record.ordinal, status=record.status, raw_hex=raw,
-                                                 fields=list(zip((field.name for field in fields), values)))).encode())
+                                                 extra_hex=record.extra_raw.hex(), fields=list(zip((field.name for field in fields), values)))).encode())
                 else:
                     row_buffer.seek(0)
                     row_buffer.truncate()

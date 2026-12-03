@@ -104,9 +104,13 @@ def make_model(image, inventory, segments=None):
         "19/15": panels,
         "19/08": edits,
     }
+    def capability_rows(obj, sample=None):
+        service = services.get(obj.type_code)
+        return service.rows(obj) if service else ()
+
     model = Guided5250(
         inventory,
-        capability_loader=lambda obj, sample=None: services[obj.type_code].rows(obj),
+        capability_loader=capability_rows,
         gss_loader=gss.rows,
         alert_loader=alerts.rows,
         message_loader=messages.rows,
@@ -152,7 +156,8 @@ def _run_ui_walkthrough(model, obj, command, arg):
     if detail is not None:
         model.selected = detail
         if not model.open_row(detail):
-            return "detail_not_open"
+            if rows[detail].get("object") is None or not model.open_row(detail, option="8"):
+                return "detail_not_open"
         if model.screen not in ("capabilities", "config_info", "details"):
             return "detail_not_open"
         model.back()

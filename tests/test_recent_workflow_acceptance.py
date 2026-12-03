@@ -6,7 +6,7 @@ import unittest
 from as400_dasd import InternalAddress
 from test_type_capabilities import Image, inventory, obj
 
-from tools.validate_recent_workflows import assess, WORKFLOWS
+from tools.validate_recent_workflows import assess, make_model, _run_ui_walkthrough, WORKFLOWS
 
 
 class RecentWorkflowAcceptanceTests(unittest.TestCase):
@@ -20,6 +20,16 @@ class RecentWorkflowAcceptanceTests(unittest.TestCase):
         self.assertEqual(18, len(empty))
         self.assertTrue(all(entry["counts"]["ui_walkthroughs_not_possible"] == 1
                             for entry in empty.values()))
+
+    def test_recovers_identity_when_link_target_has_no_registered_capability(self):
+        from as400_capabilities import object_row
+        origin = obj("SOURCE", (0x19, 0x09))
+        target = obj("LINKED", (0x19, 0x03), lba=11)
+        objects = inventory([origin, target])
+        _, model = make_model(Image([]), objects)
+        model.run_command = lambda _command: model._goto(
+            "capabilities", view_rows=[object_row(target)])
+        self.assertEqual(_run_ui_walkthrough(model, origin, "DSPSBSD", "SBSD"), "detail_back_ok")
 
     def test_wscst_saved_transform_name_and_reverse_origin(self):
         from test_wscst_workflows import WSCSTTests

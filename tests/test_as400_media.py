@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -10,7 +11,8 @@ import sys
 import tempfile
 import unittest
 
-from as400_dasd import FREE_SPACE_DELIMITER, PAGE_SIZE
+from as400_browser import Browser, SourceContent, private_export
+from as400_dasd import FREE_SPACE_DELIMITER, PAGE_SIZE, SourceRecord
 from as400_disk_container import reserve_disk, reserve_vm
 from as400_media import Cancelled, DiskSet, DiskSpec
 from test_as400_dasd import make_header, make_segment_page
@@ -124,6 +126,33 @@ class MediaTests(unittest.TestCase):
             self.assertEqual(disks.sector_count, 3)
             self.assertEqual(disks.read_sector(2).data[-8:], sentinel)
         self.assertEqual(qcow.read_bytes(), before)
+
+    def test_source_export_retains_fixed_columns_and_original_entry(self):
+        browser = Browser.__new__(Browser)
+        text = "      *LAB SYNTHETIC SOURCE".ljust(80).encode("cp037")
+        record = SourceRecord(3, 0xC0, "000100".encode("cp037"), "261202".encode("cp037"), text)
+        browser.source = lambda _member: SourceContent((record,), "")
+        content, description = browser._export_content(None, "source", None)
+        self.assertEqual(content["txt"], text.decode("cp037").encode("utf-8") + b"\n")
+        original, = json.loads(content["records.json"])
+        self.assertEqual(original["ordinal"], 3)
+        self.assertEqual(original["status"], 0xC0)
+        self.assertEqual(bytes.fromhex(original["original_hex"]), record.sequence_raw + record.date_raw + text)
+        self.assertEqual(description["record_length"], 92)
+
+    def test_export_stages_privately_and_refuses_an_existing_destination(self):
+        target = self.root / "export"
+        with self.assertRaises(ValueError):
+            with private_export(target) as stage:
+                (stage / "content").write_bytes(b"partial")
+                raise ValueError("cancelled extraction")
+        self.assertFalse(target.exists())
+        with private_export(target) as stage:
+            (stage / "content").write_bytes(b"original export")
+        with self.assertRaises(FileExistsError):
+            with private_export(target):
+                self.fail("An existing export was opened for writing")
+        self.assertEqual((target / "content").read_bytes(), b"original export")
 
     def test_metadata_only_mode_preserves_geometry(self):
         with DiskSet([DiskSpec("1", self.disk1)], semantic=False) as disks:

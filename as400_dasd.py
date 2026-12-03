@@ -4086,13 +4086,15 @@ class DASDImage:
                     data=raw[HEADER_SIZE:],
                 )
 
-    def scan(self) -> ScanResult:
+    def scan(self, *, progress=None) -> ScanResult:
         headers = bytearray(self.sector_count * HEADER_SIZE)
         zero_payloads = 0
         with self._open() as handle:
             for lba in range(self.sector_count):
                 if lba % 8192 == 0:
                     self._checkpoint()
+                    if progress is not None:
+                        progress(lba)
                 raw = handle.read(SECTOR_SIZE)
                 if len(raw) != SECTOR_SIZE:
                     raise ValueError(f"Short read at LBA {lba}")
@@ -4100,6 +4102,8 @@ class DASDImage:
                 headers[start : start + HEADER_SIZE] = raw[:HEADER_SIZE]
                 if raw[HEADER_SIZE:] == b"\x00" * PAGE_SIZE:
                     zero_payloads += 1
+        if progress is not None:
+            progress(self.sector_count)
         return analyze_headers(
             bytes(headers),
             path=self.path,

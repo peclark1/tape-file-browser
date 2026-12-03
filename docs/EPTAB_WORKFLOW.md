@@ -74,8 +74,8 @@ of the bounded saved word region to compare independent images.
 The combined read-only acceptance tool also includes `19/D7`,
 now nineteen recently advanced families.
 
-Whole-image application recovered-object acceptance is still
-pending until these validators are actually executed on each
-archived HDA. No claim about CISC `*EPTAB` runtime semantics
-or full object decoding is warranted by numerical patterns alone.
-This remains a substantive **partial** Guided workflow.
+Whole-image acceptance on December 2, 2026 recovered one guarded
+19/D7 primary on each original archive. The independently reconstructed
+512-word regions had identical SHA-256 digests, and both Guide detail
+selection and Back walkthroughs passed. Full archive fingerprints were
+unchanged. The table's runtime semantics remain unresolved.

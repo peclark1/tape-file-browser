@@ -146,3 +146,16 @@ existing capabilities and does **not** advance the type count merely
 by running general navigation. The runner's synthetic tests are
 included in CI; actual per-image JSON must be generated and reviewed
 before a release-specific validation success is claimed.
+
+## December 2, 2026 integration check
+
+The original Mark V2R3 and Pete B10 images were fingerprinted during the
+read-only EPTAB acceptance. Independently staged copies matched those
+fingerprints. On the copies, the aggregate run passed all 18 available
+workflow walkthroughs on Mark and all 15 available on Pete. Three Pete
+families had no supported recovered view. Both copies still matched their
+original SHA-256 digest after the audit.
+
+The aggregate harness now follows the identity view for a related target
+outside its service registry. The original images exposed this case for an
+object with MI type 19/03. A synthetic test covers the fallback and Back.

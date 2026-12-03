@@ -256,8 +256,18 @@ class DiskSet(DASDImage):
         candidates = []
         scanned = 0
         for unit in self._opened:
-            self.progress(f"Scanning disk unit {unit.spec.unit}", 100 * scanned // self.sector_count)
-            unit.scan = LogicalUnit(self, unit).scan()
+            percent = -1
+
+            def progress(sector):
+                nonlocal percent
+                next_percent = 100 * (scanned + sector) // self.sector_count
+                if sector == unit.sector_count:
+                    self.progress(f"Checking storage headers on unit {unit.spec.unit}", None)
+                elif percent != next_percent:
+                    percent = next_percent
+                    self.progress(f"Scanning disk unit {unit.spec.unit}", percent)
+
+            unit.scan = LogicalUnit(self, unit).scan(progress=progress)
             if unit.scan.origin is None:
                 unit.issue = (unit.issue + ". " if unit.issue else "") + "No corroborated CISC storage origin"
             candidates.extend(replace(extent, start_lba=extent.start_lba + unit.base_lba)
