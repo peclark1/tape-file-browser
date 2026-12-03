@@ -30,6 +30,7 @@ class LabTests(unittest.TestCase):
             run = Path(directory)
             checkpoint = run / "kept" / "control"
             checkpoint.mkdir(parents=True)
+            (run / "summary.json").write_text(json.dumps(dict(verdict="PASS")))
             phase = run / "phase-1"
             phase.mkdir()
             events = phase / "events.jsonl"

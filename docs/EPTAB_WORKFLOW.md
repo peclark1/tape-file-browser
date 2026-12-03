@@ -76,6 +76,6 @@ now nineteen recently advanced families.
 
 Whole-image acceptance on December 2, 2026 recovered one guarded
 19/D7 primary on each original archive. The independently reconstructed
-512-word regions had identical SHA-256 digests, and both Guide detail
+512-word regions had identical SHA-256 digests, and both Guided detail
 selection and Back walkthroughs passed. Full archive fingerprints were
 unchanged. The table's runtime semantics remain unresolved.

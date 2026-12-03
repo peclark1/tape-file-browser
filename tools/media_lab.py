@@ -72,7 +72,9 @@ def stage(source, target, solstice):
 
 TREATMENTS = {
     "library": "v2r3-create-library.pack",
+    "delete-library": "v2r3-delete-library.pack",
     "source-file": "v2r3-create-source.pack",
+    "fixed-file": "v2r3-create-fixed-file.pack",
     "add-member": "v2r3-add-member.pack",
     "rename-member": "v2r3-rename-member.pack",
 }
@@ -157,9 +159,13 @@ def compare(baseline, control, treatment, native_reader):
 
 def verify_checkpoint(path):
     """Require the final STOP to attest to power-off, including on older QA."""
-    event_log = path.parent.parent / "phase-1" / "events.jsonl"
+    run = path.parent.parent
+    event_log = run / "phase-1" / "events.jsonl"
     if path.parent.name != "kept" or not event_log.is_file():
         raise ValueError(f"{path} is not a retained QA checkpoint with an event log")
+    summary = run / "summary.json"
+    if not summary.is_file() or json.loads(summary.read_text(encoding="utf-8")).get("verdict") != "PASS":
+        raise ValueError(f"{path} lacks a completed passing QA run")
     stops = []
     with event_log.open(encoding="utf-8") as handle:
         for line in handle:
@@ -171,7 +177,7 @@ def verify_checkpoint(path):
         raise ValueError(f"{path} lacks a final guest power-off event")
 
 
-def check_object(control, treatment, name, native_reader):
+def check_object(control, treatment, name, native_reader, sector_report):
     """Compare recovered identities scoped to a library, file or member."""
     selector = re.fullmatch(r"(?:(?P<library>[A-Z0-9_$#@]+)/)?"
                             r"(?P<object>[A-Z0-9_$#@]+)(?:\((?P<member>[A-Z0-9_$#@]+)\))?",
@@ -179,6 +185,7 @@ def check_object(control, treatment, name, native_reader):
     if not selector or (selector["member"] and not selector["library"]):
         raise ValueError("Select a library, LIB/OBJECT, or LIB/FILE(MEMBER)")
     results = {}
+    changes = {unit: set(row["treatment_only_candidates"]) for unit, row in sector_report.items()}
     for vm in (control, treatment):
         with reserve_vm(vm), DiskSet([DiskSpec(unit, path) for unit, path in disk_paths(vm).items()],
                                      native_reader=native_reader) as media:
@@ -190,11 +197,14 @@ def check_object(control, treatment, name, native_reader):
                 matches = [obj for obj in inventory.members(library=library, file_name=name) if obj.member_name == member]
             else:
                 matches = [obj for obj in inventory.in_library(library) if obj.name == name]
-            results[vm.name] = [
-                dict(type=obj.type_code, virtual_address=obj.segment.virtual_address,
-                     locations=media.provenance(obj.segment))
-                for obj in matches
-            ]
+            rows = []
+            for obj in matches:
+                extents = media.provenance(obj.segment)
+                overlap = sum(len(changes[unit].intersection(range(sector, sector + pages)))
+                              for unit, sector, pages, _ in extents)
+                rows.append(dict(type=obj.type_code, virtual_address=obj.segment.virtual_address,
+                                 locations=extents, treatment_only_sectors_in_extent=overlap))
+            results[vm.name] = rows
     return results
 
 
@@ -228,7 +238,8 @@ def main():
         verify_checkpoint(args.treatment)
         output = dict(sectors=compare(args.baseline, args.control, args.treatment, args.native_reader))
         if args.object:
-            output["object"] = check_object(args.control, args.treatment, args.object, args.native_reader)
+            output["object"] = check_object(args.control, args.treatment, args.object, args.native_reader,
+                                            output["sectors"])
         print(json.dumps(output, indent=2))
 
 

@@ -37,8 +37,8 @@ credentials and keep all transcripts private.
    include time or workload variation. Repeat with another synthetic name and
    compare actual DSPLIB observations before assigning binary semantics.
 
-Follow-on packs provide isolated `source-file`, `add-member` and
-`rename-member` cases for `run-pair --experiment`. Stage each preceding
+Follow-on packs provide isolated `delete-library`, `source-file`,
+`fixed-file`, `add-member` and `rename-member` cases for `run-pair --experiment`. Stage each preceding
 treatment checkpoint as the baseline for the next operation. Each pack
 requires an independently verified guest confirmation and a clean STOP.
 These follow-on packs are syntax-checked and await guest verification.
@@ -76,7 +76,7 @@ These follow-on packs are syntax-checked and await guest verification.
 | Raw standalone and multiple configured disk units | Real two-unit V2R3 raw archives and synthetic cross-unit regression |
 | Incomplete set and cancelling background work | Synthetic Qt and storage tests |
 | Dirty, active and unsettled images refused | Synthetic storage tests |
-| Guest experiment control and treatment | Packs syntax-checked. Runtime results tracked below. |
+| Guest experiment control and treatment | The V2R3 CRTLIB/DSPLIB case and paired no-operation control reached clean guest power-off. The library was recovered only in the treatment. |
 | Storage-directory checkpoint decoding | See the [ASDE evidence](AS400_ASDE_RESEARCH.md). Instrument the loader during checkpoint restore and correlate pointer/generation with the same clean capture before implementing a root decoder. |
 | Additional controlled operations | Pending guest reference captures for CRTSRCPF, CRTPF, member add/rename, format/record updates, overlapping access paths, multi-extent and disk placement, QDOC and IFS. |
 
@@ -91,3 +91,24 @@ screen without a password field. The second input in the initial pack was
 sent to Program/procedure. The corrected pack branches on password-field
 presence and fails promptly if the interactive job still ends abnormally. The comparison independently checks the final native STOP event so an
 older runner’s generic GUEST exit cannot be mistaken for a power-off.
+
+### V2R3 library allocation confirmed
+
+On December 2, 2026 the matched B/N control and treatment ran on the
+`c89715b` Solstice build. OS/400 confirmed `CRTLIB LIB(ZQAX4K1)`, and
+`DSPLIB` independently displayed the new library. Both runs ended with
+the guest power-off event. The read-only parser recovered the 04/01
+`ZQAX4K1` library primary only in the treatment. It occupied eight
+sectors starting at physical sector 1,747,208 on unit 1, at virtual
+address `008EDE000000`.
+
+- The no-operation IPL and shutdown changed 27,497 sectors from baseline.
+- The treatment changed 27,756 sectors from baseline.
+- The two final captures differed in 5,684 sectors. The treatment
+  changed 692 sectors that the control had left untouched. That set
+  includes background differences, so an individual difference alone
+  is insufficient to identify an allocation record.
+
+Retain the control and treatment together. This validates the library's
+recoverable identity and physical placement. It leaves the SMVT/ASDE
+directory root and allocator semantics unresolved.
