@@ -1,0 +1,93 @@
+# AS/400 media research lab
+
+Use a known installed D02 V2R3 system as the seed. Keep QA runs and raw outputs
+outside the repository. The operator profile must belong to the disposable
+research installation. Current native QA builds can log the values typed
+into a field whose display attributes do not mark it hidden. Use disposable
+credentials and keep all transcripts private.
+
+## Reproduce
+
+1. Stage the baseline with
+   `python3 tools/media_lab.py stage STOPPED_VM LAB/baseline --solstice SOLSTICE`.
+   The stage operation holds VM and disk reservations, copies private DASD
+   images and the service-processor store, and configures loopback-only
+   console/control ports in the copy. It strips a configured Ethernet
+   attachment from the copy. The source chassis and disk contents stay intact.
+2. Set the disposable account in `SOLSTICE_LAB_USER`. Supply
+   `SOLSTICE_LAB_PASSWORD` for a lab console that displays a password field. Syntax-check
+   `research/media-lab/v2r3-control.pack` and
+   `research/media-lab/v2r3-create-library.pack` with `solstice-qa check`.
+3. Run `python3 tools/media_lab.py run-pair LAB/baseline NEW_RESULTS
+   --solstice SOLSTICE --runner SOLSTICE_QA`. It holds reservations on the
+   staged baseline, keeps transcripts private, and verifies the final stop
+   of each guest. To use the native runner directly, call `solstice-qa run
+   PACK --from LAB --results NEW_RESULTS --solstice SOLSTICE --keep`. Run
+   sequentially for a shared staged chassis.
+   For concurrent experiments, stage two independently configured copies with
+   identical disk fingerprints and separate ports. Keep results only if QA
+   reaches the expected guest power-down and writes its `kept` checkpoint.
+4. Run `python3 tools/media_lab.py compare LAB/baseline CONTROL/kept/control
+   TREATMENT/kept/treatment --native-reader DASD_READ_STREAM --object ZQAX4K1`.
+   Both checkpoints must come from clean guest shutdown.
+   The tool measures logical sector differences, changed headers, candidates
+   outside the control's change set, and recovered virtual and physical
+   locations for the selected experimental identity. A follow-up can use
+   `--object LIB/FILE` or `--object "LIB/FILE(MEMBER)"`. The treatment candidates can
+   include time or workload variation. Repeat with another synthetic name and
+   compare actual DSPLIB observations before assigning binary semantics.
+
+Follow-on packs provide isolated `source-file`, `add-member` and
+`rename-member` cases for `run-pair --experiment`. Stage each preceding
+treatment checkpoint as the baseline for the next operation. Each pack
+requires an independently verified guest confirmation and a clean STOP.
+These follow-on packs are syntax-checked and await guest verification.
+
+## Local resources checked
+
+- Working launcher checkout and installed PySide6 virtual environment. The
+  Solstice fork, upstream source, side-by-side emulator builds and native
+  QA runners are available.
+- `~/solstice-vms` contains CISC D02 and B10 V1–V3 and RISC V4/V5 configurations.
+  Real V2R3 validation used the stopped `v2r3-clean-d02` QCOW2 and
+  `mark-d02` two-unit raw VM. Some VM directories contain blank or stale
+  sibling containers. Use the explicitly configured disk paths.
+- `~/disk-archives` has 520-byte raw archives and length-correct recovered
+  variants. `~/tape-archives` has V1/V2/V3 install and distribution sets.
+  The upstream QA tree contains V2R3 install/distribution recipes.
+- The mounted IBM AS400 collection contains Mark’s surviving source image,
+  Pete’s B10 captures in `disk_backups`, V2R3 distribution and licensed-program
+  media, hardware reference PDFs, and `AS400 CISC hardware related manuals.zip`.
+  `~/Downloads/as400 manuals.zip` is also present. The existing
+  [manual source inventory](../research/manual_sources.json) records reviewed
+  sections and titles for AS/400 and System/38. Relevant corpus topics are
+  permanent-context machine indexes, storage-directory terminology,
+  database space formats and QDLS. Later IBM docs remain conceptual evidence
+  across releases. No manuals or archive contents are committed here.
+
+## Acceptance ledger
+
+| Workflow | Evidence |
+| --- | --- |
+| Open stopped VM; browse libraries; find and export source | Real V2R3, Qt offscreen, with original SHA-256 unchanged |
+| Browse database fields, raw/decoded records and CSV export | Real V2R3, Qt offscreen |
+| Browse QDOC folders and preview and extract document bytes | Real V2R3 Qt preview and API export |
+| Global object search, physical storage and directory evidence | Real V2R3 Qt offscreen |
+| Raw standalone and multiple configured disk units | Real two-unit V2R3 raw archives and synthetic cross-unit regression |
+| Incomplete set and cancelling background work | Synthetic Qt and storage tests |
+| Dirty, active and unsettled images refused | Synthetic storage tests |
+| Guest experiment control and treatment | Packs syntax-checked. Runtime results tracked below. |
+| Storage-directory checkpoint decoding | See the [ASDE evidence](AS400_ASDE_RESEARCH.md). Instrument the loader during checkpoint restore and correlate pointer/generation with the same clean capture before implementing a root decoder. |
+| Additional controlled operations | Pending guest reference captures for CRTSRCPF, CRTPF, member add/rename, format/record updates, overlapping access paths, multi-extent and disk placement, QDOC and IFS. |
+
+The `v2r3-clean-d02` baseline reached sign-on and IPL Options but its
+interactive job ended abnormally on side A. Explicit initial-menu fields
+triggered an invalid-menu response. Repeated sign-on reached the same
+abnormal end. A second seed, `v2r3-add-marks-lpps`, also failed on A/M.
+Its own prior logs show a successful B/N IPL and guest power-off. The exact
+historical emulator revision `c89715b` was rebuilt locally for a paired run.
+Reviewing the captured 5250 forms showed that these seeds display a Sign On
+screen without a password field. The second input in the initial pack was
+sent to Program/procedure. The corrected pack branches on password-field
+presence and fails promptly if the interactive job still ends abnormally. The comparison independently checks the final native STOP event so an
+older runner’s generic GUEST exit cannot be mistaken for a power-off.
