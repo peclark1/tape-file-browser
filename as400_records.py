@@ -1,6 +1,7 @@
 """Bounded record windows with explicit format choice for Guided 5250."""
 from dataclasses import dataclass
-from as400_dasd import DataSpaceLayout, DataSpaceRecord, MemberStoragePointers, decode_format_fields
+from as400_dasd import (DataSpaceLayout, DataSpaceRecord, MemberStoragePointers,
+                        SegmentGroupHeader, decode_format_fields)
 from as400_capabilities import read_prefix, section, CapabilityExplorer
 
 WINDOW_ENTRIES = 50
@@ -63,6 +64,12 @@ class StorageCatalog:
             if seg.header.segment_type==0x03B4:self.groups.setdefault(seg.owner_key,[]).append(seg)
 
 
+class RecordUnavailable(ValueError):
+    def __init__(self, message, reason):
+        super().__init__(message)
+        self.reason = reason
+
+
 class RecordReader:
     def __init__(self, image, inventory, segments, member, catalog=None):
         if not member.is_member_cursor:
@@ -70,11 +77,17 @@ class RecordReader:
         self.image = image
         pointers = MemberStoragePointers.from_cursor_segment(read_prefix(image, member.segment, 0x308))
         if pointers.data_space is None:
-            raise ValueError('No direct QDDS pointer; record browsing will not substitute a name match')
+            raise RecordUnavailable('No direct saved link from the member to its data was found.', 'unsupported')
         catalog = catalog or StorageCatalog(inventory,segments)
         matches = catalog.qdds.get(pointers.data_space.key,())
+        if not matches:
+            address = pointers.data_space.address
+            if any(extent.virtual_address <= address <= extent.virtual_end
+                   for extent in getattr(image, 'ambiguous', ())):
+                raise RecordUnavailable('The member points into storage shared by conflicting disk extents.', 'ambiguous')
+            raise RecordUnavailable('The member data could not be found on the open disks.', 'missing')
         if len(matches) != 1:
-            raise ValueError(f'Direct QDDS pointer has {len(matches)} matching primaries; choose no implicit substitute')
+            raise RecordUnavailable(f'There are {len(matches)} matching saved data spaces for this member.', 'ambiguous')
         self.qdds = matches[0]
         self.layout = DataSpaceLayout.from_primary_segment(read_prefix(image,self.qdds.segment,512))
         if not 1 < self.layout.entry_length <= MAX_ENTRY_BYTES:
@@ -85,7 +98,7 @@ class RecordReader:
         expected = None
         for seg in owned:
             if expected is not None and seg.virtual_address < expected:
-                raise ValueError('Duplicate/overlapping data groups; no physical copy was chosen')
+                raise RecordUnavailable('Duplicate/overlapping data groups; no physical copy was chosen', 'ambiguous')
             if expected is not None and seg.virtual_address != expected:
                 self.warning = 'Gap/overlap between data groups: later groups withheld.'
                 break
@@ -93,7 +106,12 @@ class RecordReader:
                 raise ValueError('Empty data group')
             self.groups.append(seg);expected = seg.virtual_address + seg.pages*512
         if not self.groups:
-            raise ValueError('No recovered owner-matched 03B4 record groups')
+            for extent in getattr(image, 'ambiguous', ()):
+                image._checkpoint()
+                header = SegmentGroupHeader.from_bytes(image.read_sector(extent.start_lba).data)
+                if header.segment_type == 0x03B4 and header.owner == pointers.data_space:
+                    raise RecordUnavailable('The member data is in conflicting disk extents.', 'ambiguous')
+            raise RecordUnavailable('Record storage was not recovered for this member.', 'missing')
         capacity = sum(s.pages*512-32 for s in self.groups)
         self.readable_entries = min(capacity//self.layout.entry_length,self.layout.expected_entries_with_default)
         if self.readable_entries < self.layout.expected_entries_with_default:

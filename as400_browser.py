@@ -141,7 +141,13 @@ class Browser:
             self.disks._checkpoint()
             values = [obj.name, obj.library_name or "", obj.external_type_hint or "", obj.type_code]
             if obj.is_member_cursor:
-                values.extend([obj.member_file_name, obj.member_name])
+                qualified = f"{obj.member_file_name}({obj.member_name})"
+                values.extend([obj.member_file_name, obj.member_name, qualified])
+            else:
+                qualified = obj.name
+            if obj.library_name:
+                values.append(f"{obj.library_name}/{qualified}")
+            if obj.is_member_cursor and "/" not in needle and not any(needle in value.casefold() for value in values):
                 try:
                     info = self.member_info(obj)
                 except (ValueError, OSError):

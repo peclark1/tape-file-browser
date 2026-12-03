@@ -1,7 +1,7 @@
 """Headless AS/400 Disk Explorer API. See docs/MEDIA_EXPLORER.md."""
 
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
@@ -96,18 +96,27 @@ class LogicalUnit(DASDImage):
         self.disks._checkpoint()
 
 
-def partition_overlaps(extents):
-    """Withhold every interval participating in a virtual overlap."""
+def overlap_groups(extents):
+    """Yield connected sets of virtual intervals, including singletons."""
     ordered = sorted(extents, key=lambda extent: extent.virtual_address)
-    clean, ambiguous, group = [], [], []
+    group = []
     end = -1
     for extent in ordered:
         if extent.virtual_address > end:
-            (clean if len(group) == 1 else ambiguous).extend(group)
+            if group:
+                yield group
             group = []
         group.append(extent)
         end = max(end, extent.virtual_end)
-    (clean if len(group) == 1 else ambiguous).extend(group)
+    if group:
+        yield group
+
+
+def partition_overlaps(extents):
+    """Withhold every interval participating in a virtual overlap."""
+    clean, ambiguous = [], []
+    for group in overlap_groups(extents):
+        (clean if len(group) == 1 else ambiguous).extend(group)
     return clean, ambiguous
 
 
@@ -195,7 +204,9 @@ class DiskSet(DASDImage):
     def _open(self):
         if not self.semantic:
             raise ValueError("This session has no semantic disk reader")
-        return io.BufferedReader(UnitStream(self), buffer_size=64 * 1024)
+        # The combined stream is used for random reads of segment headers and
+        # records. Per-unit sequential scans use their own larger buffer.
+        return io.BufferedReader(UnitStream(self), buffer_size=8 * 1024)
 
     def unit_for_lba(self, lba):
         if not 0 <= lba < self.sector_count:
@@ -244,6 +255,19 @@ class DiskSet(DASDImage):
         if not self.semantic:
             issues.append("Semantic decoding is unavailable for this machine architecture or format")
         return issues
+
+    def overlap_summary(self):
+        """Describe conflicts without assigning ownership to a withheld copy."""
+        counts = Counter()
+        by_unit = Counter()
+        for group in overlap_groups(self.ambiguous):
+            units = [self.location(extent.start_lba)[0] for extent in group]
+            by_unit.update(units)
+            key = "within_one_unit" if len(set(units)) == 1 else "across_multiple_units"
+            counts[key] += 1
+            spans = {(extent.virtual_address, extent.virtual_end) for extent in group}
+            counts["same_interval" if len(spans) == 1 else "partial_overlap"] += 1
+        return {"groups": dict(counts), "withheld_by_unit": dict(by_unit)}
 
     def index(self):
         """Recover bounded CISC storage and object evidence once per session."""
