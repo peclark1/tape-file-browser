@@ -233,12 +233,7 @@ class DiskSet(DASDImage):
         for unit in self._opened:
             if unit.sha256 is None:
                 self.progress(f"Fingerprinting disk unit {unit.spec.unit}", None)
-                digest = hashlib.sha256()
-                size = unit.initial[2]
-                for offset in range(0, size, 1024 * 1024):
-                    self._checkpoint()
-                    digest.update(os.pread(unit.source, min(size - offset, 1024 * 1024), offset))
-                unit.sha256 = digest.hexdigest()
+                unit.sha256 = self._digest(unit.source, unit.initial[2])
         try:
             self.assert_unchanged()
         except (ValueError, OSError):
@@ -246,6 +241,31 @@ class DiskSet(DASDImage):
                 unit.sha256 = None
             raise
         return {unit.spec.unit: unit.sha256 for unit in self.units}
+
+    def _digest(self, fd, size):
+        digest = hashlib.sha256()
+        for offset in range(0, size, 1024 * 1024):
+            self._checkpoint()
+            length = min(size - offset, 1024 * 1024)
+            data = os.pread(fd, length, offset)
+            if len(data) != length:
+                raise ValueError("Short disk read while fingerprinting")
+            digest.update(data)
+        return digest.hexdigest()
+
+    def duplicate_captures(self, candidates):
+        """Check complete logical bytes only for images with matching samples."""
+        self.assert_unchanged()
+        matched = defaultdict(list)
+        for unit in self._opened:
+            if unit.spec.path not in candidates:
+                continue
+            self.progress(f"Checking disk unit {unit.spec.unit} for duplicates", None)
+            fd = unit.logical if unit.logical >= 0 else unit.source
+            length = unit.sector_count * SECTOR_SIZE if unit.logical >= 0 else unit.initial[2]
+            matched[self._digest(fd, length)].append(unit.spec.unit)
+        self.assert_unchanged()
+        return tuple(tuple(group) for group in matched.values() if len(group) > 1)
 
     @property
     def issues(self):

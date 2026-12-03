@@ -2,6 +2,7 @@
 """Stage an isolated QA baseline and compare clean logical disk checkpoints."""
 
 import argparse
+from collections import Counter
 from contextlib import ExitStack
 from itertools import combinations
 import json
@@ -18,8 +19,63 @@ from as400_browser import Browser
 from as400_disk_container import (QCOW_MAGIC, logical_disk, qcow_size, reserve_disk,
                                   reserve_vm, signature)
 from as400_dasd import SECTOR_SIZE
+from as400_discovery import identify, selection_warnings
+from as400_guest_catalog import capture_frames, capture_object
 from as400_media import DiskSet, DiskSpec
 from as400_records import WINDOW_ENTRIES
+from as400_semantics import Interpreter
+
+
+def semantic_catalog(checkpoint, output, selection=()):
+    """Export the allowlisted semantic experiment values, bound to its kept media."""
+    verify_checkpoint(checkpoint)
+    output = output.absolute()
+    if output.resolve().is_relative_to(checkpoint.resolve()):
+        raise ValueError("Write the catalog outside the checkpoint VM")
+    transcript = checkpoint.parent.parent / "phase-1" / "console.txt"
+    frames = list(capture_frames(transcript.read_text(encoding="utf-8")))
+    targets = selection or (("ZQAX4K1/ZQASEMDA", "*DTAARA"), ("ZQAX4K1/ZQASEMJB", "*JOBD"))
+    objects = []
+    for qualified, family in targets:
+        library, slash, name = qualified.upper().partition("/")
+        if not slash or not library or not name or family not in {"*DTAARA", "*JOBD", "*DEVD"}:
+            raise ValueError("Select an allowlisted display using LIB/OBJECT and its object type")
+        objects.append(capture_object(frames, library, name, family))
+    with reserve_vm(checkpoint), DiskSet([DiskSpec(unit, path) for unit, path in disk_paths(checkpoint).items()],
+                                        semantic=False) as disks:
+        fingerprints = disks.fingerprints()
+        if not fingerprints or any(item is None for item in fingerprints.values()):
+            raise ValueError("The catalog requires every configured image")
+        document = {"version": 1, "release": "V2R3", "units": fingerprints, "objects": objects}
+        fd = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as entry:
+            json.dump(document, entry, indent=2)
+            entry.write("\n")
+
+
+def watch_summary(debug_log, qa_summary, from_step, to_step, address, length):
+    """Join a CISC read watch with a QA command window without publishing bytes."""
+    with qa_summary.open(encoding="utf-8") as source:
+        steps = json.load(source)["phases"][0]["steps"]
+    if not (1 <= from_step < to_step <= len(steps) and 0 <= address and 1 <= length <= 0x10000):
+        raise ValueError("Select ordered QA steps and a bounded object range")
+    first, last = (steps[index - 1]["reached_step"] for index in (from_step, to_step))
+    if not isinstance(first, int) or not isinstance(last, int):
+        raise ValueError("The selected QA steps lack native instruction counts")
+    reads = Counter()
+    access = None
+    with debug_log.open(encoding="utf-8") as source:
+        for line in source:
+            if line.startswith("LOG watch "):
+                access = re.match(r"LOG watch \d+ hit \d+: read (\d+) bytes at ([0-9A-F]+).* by ([0-9A-F]+)\s", line)
+            elif access and (step := re.match(r"step (\d+)\b", line)):
+                size, location, instruction = int(access[1]), int(access[2], 16), access[3]
+                if first < int(step[1]) <= last and address <= location < address + length:
+                    reads[location - address, size, instruction] += 1
+                access = None
+    return {"instruction_window": [first, last], "read_count": sum(reads.values()),
+            "observations": [dict(offset=offset, width=width, pc=pc, count=count)
+                             for (offset, width, pc), count in sorted(reads.items())]}
 
 
 def stage(source, target, solstice):
@@ -120,6 +176,40 @@ def run_pair(baseline, results, solstice, runner, experiment="library"):
 def disk_paths(vm):
     with (vm / "chassis.toml").open("rb") as chassis:
         return {number: vm / disk["image"] for number, disk in tomllib.load(chassis)["disk_unit"].items()}
+
+
+def disk_audit(paths, reader, *, vm=None, member=None, probe_only=False):
+    """Describe selected capture provenance and withhold content from the audit output."""
+    with ExitStack() as stack:
+        if vm:
+            stack.enter_context(reserve_vm(vm))
+            paths = disk_paths(vm)
+        probes = {unit: identify(path, native_reader=reader) for unit, path in paths.items()}
+        output = {"units": {unit: {"image": item.path.name, "evidence": item.summary,
+                                   "dct": item.dct_hash or None, "opening_sha256": item.sample_hash or None}
+                            for unit, item in probes.items()},
+                  "warnings": selection_warnings(tuple(probes.values()))}
+        if probe_only:
+            return output
+        disks = stack.enter_context(DiskSet([DiskSpec(unit, path) for unit, path in paths.items()],
+                                            native_reader=reader))
+        inventory = disks.index()
+        output.update(libraries=len(inventory.libraries), objects=len(inventory.objects),
+                      withheld_extents=len(disks.ambiguous), overlaps=disks.overlap_summary(),
+                      fingerprints=disks.fingerprints())
+        if member:
+            wanted = parse_identity(member)
+            if not wanted["member"]:
+                raise ValueError("Use the qualified member name LIB/FILE(MEMBER)")
+            interpreter = Interpreter(Browser(disks))
+            output["members"] = []
+            for obj in inventory.members(library=wanted["library"], file_name=wanted["object"]):
+                if obj.member_name == wanted["member"]:
+                    view = interpreter.view(obj)
+                    output["members"].append(dict(state=view.state, reason=view.message,
+                                                  source_lines=len(view.text.splitlines()) if view.text else 0))
+        disks.assert_unchanged()
+        return output
 
 
 def compare(baseline, control, treatment, native_reader):
@@ -272,6 +362,24 @@ def main():
     wanted = records.add_mutually_exclusive_group(required=True)
     wanted.add_argument("--text", help="exact CP037 text including any spaces")
     wanted.add_argument("--hex", help="exact hexadecimal record bytes")
+    catalog = commands.add_parser("semantic-catalog", help="bind native display observations to a kept capture")
+    catalog.add_argument("checkpoint", type=Path)
+    catalog.add_argument("output", type=Path)
+    catalog.add_argument("--object", action="append", nargs=2, metavar=("LIB/NAME", "TYPE"))
+    audit = commands.add_parser("disk-audit", help="identify disks and report withheld overlaps without exporting contents")
+    selection = audit.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--vm", type=Path)
+    selection.add_argument("--images", type=Path, nargs="+")
+    audit.add_argument("--native-reader", type=Path)
+    audit.add_argument("--member")
+    audit.add_argument("--probe-only", action="store_true")
+    watch = commands.add_parser("watch-summary", help="summarize CISC object reads during a QA step window")
+    watch.add_argument("debugger_log", type=Path)
+    watch.add_argument("qa_summary", type=Path)
+    watch.add_argument("--from-step", type=int, required=True)
+    watch.add_argument("--to-step", type=int, required=True)
+    watch.add_argument("--address", type=lambda value: int(value, 16), required=True)
+    watch.add_argument("--length", type=int, required=True)
     args = parser.parse_args()
     if args.command == "stage":
         stage(args.source, args.baseline, args.solstice)
@@ -280,6 +388,15 @@ def main():
     elif args.command == "records":
         payload = args.text.encode("cp037") if args.text is not None else bytes.fromhex(args.hex)
         print(json.dumps(check_records(args.checkpoint, args.member, payload, args.native_reader), indent=2))
+    elif args.command == "semantic-catalog":
+        semantic_catalog(args.checkpoint, args.output, args.object)
+    elif args.command == "disk-audit":
+        paths = {str(i): path for i, path in enumerate(args.images or (), 1)}
+        print(json.dumps(disk_audit(paths, args.native_reader, vm=args.vm, member=args.member,
+                                    probe_only=args.probe_only), indent=2))
+    elif args.command == "watch-summary":
+        print(json.dumps(watch_summary(args.debugger_log, args.qa_summary, args.from_step, args.to_step,
+                                       args.address, args.length), indent=2))
     else:
         verify_checkpoint(args.control)
         verify_checkpoint(args.treatment)

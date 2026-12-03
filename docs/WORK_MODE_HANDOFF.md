@@ -4,6 +4,24 @@
 
 **Status checked:** October 10, 2026 (US Central), against GitHub PR details. Verify live status before acting.
 
+## AS/400 Media Explorer architecture — December 3, 2026
+
+The [architectural reassessment](MEDIA_ARCHITECTURE.md) records the current
+work and supersedes the per-type sequence for the Media Explorer. The storage
+prototype adds bounded raw/QCOW2 disk discovery, saved DCT comparison, a
+shared semantic model, and fingerprint-bound native display catalogs. V2R3
+DSPOBJD outfiles recovered offline with the existing schema machinery. A
+controlled CISC watch run corroborated character data-area reads and narrowed
+the first job-description reads. The remaining gates include unit-local
+identity, controlled non-system ASPs, saved configuration generation,
+release-specific API/MI receivers, and the original three-image selection.
+
+The VM Manager prototype has a single content workspace, nested members,
+and a separate evidence view. The earlier launcher branch and documented
+workflows remain review baselines. Development branches are
+`feature/media-architecture` in this repository, `feature/media-explorer-workspace`
+in the launcher, and `feature/as400-media-probe` in the Solstice fork.
+
 ## VM Manager Disk Explorer — December 2, 2026
 
 The integration worktree starts at audited PR #49 head `a9ac9b2`. It retains

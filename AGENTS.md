@@ -4,6 +4,11 @@
 
 For the native VM Manager integration, start with [the storage API](docs/MEDIA_EXPLORER.md) and [the research ledger](docs/MEDIA_RESEARCH_LAB.md). Validate with synthetic fixtures and stopped, explicitly selected private images.
 
+The [December architectural reassessment](docs/MEDIA_ARCHITECTURE.md) governs
+the Media Explorer work. Prioritize corroborated disk-set identification,
+guest-assisted semantic research, and shared offline views. The inventory
+and per-type workflow records remain historical research references.
+
 ## Non-negotiable engineering boundaries
 
 - Original AS/400 disk/tape images are archival evidence: **read only**. Never commit original images, extracted proprietary manual pages, credential data, or private recovered content.
@@ -18,7 +23,7 @@ For the native VM Manager integration, start with [the storage API](docs/MEDIA_E
   continue with a useful capability; report remaining scope honestly.
 - Before the end of any substantial work session, update the living handoff with the delivered workflow, branch/PR, tests, verified vs unknown data, blockers and next steps.
 
-## Full-inventory mandate
+## Guided 5250 inventory research history
 
 The accepted goal is material tool progress across **all 268 documented types**.
 Use the ranked inventory as a continuing queue. For each type/family, research,
@@ -39,7 +44,7 @@ Track per-type workflow status independently of binary decoder maturity in
 
 Read the source and tests rather than relying exclusively on README summaries.
 
-## Continuation contract (user reaffirmed October 10, 2026)
+## Guided 5250 continuation history (October 10, 2026)
 
 A green test run, commit, or PR is not a reason to end an authorized session.
 After each checkpoint, take the next ranked family without requesting another

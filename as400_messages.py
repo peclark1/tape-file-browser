@@ -63,6 +63,17 @@ def decode_message_record(data, identifier, role):
     return data[4],payload,literal
 
 
+def read_message_record(image, segment, identifier, role, offset):
+    """Read one saved payload only after confirming its bound, identity and role."""
+    at = 32 + offset
+    head = read_range(image, segment, at, 16)
+    size = int.from_bytes(head[:4], "big")
+    if not 16 <= size <= 65536:
+        raise ValueError("Record length outside 16..65536 bound")
+    raw = read_range(image, segment, at, size)
+    return decode_message_record(raw, identifier, role)
+
+
 def action(name,obj,start=0,pattern='*',entry=None):
     return dict(kind='message_action',name=name,type='Message',note='',
                 request=dict(obj=obj,start=start,pattern=pattern,entry=entry))
@@ -126,11 +137,7 @@ class MessageExplorer:
             if not offset:continue
             try:
                 at=32+offset
-                head=read_range(self.image,segment,at,16)
-                size=int.from_bytes(head[:4],'big')
-                if not 16<=size<=65536:raise ValueError('Record length outside 16..65536 bound')
-                raw=read_range(self.image,segment,at,size)
-                tag,payload,literal=decode_message_record(raw,entry.identifier,role)
+                tag,payload,literal=read_message_record(self.image,segment,entry.identifier,role,offset)
                 lines=[f'{entry.identifier}: {role}; storage LBA {segment.start_lba}; offset +0x{at:X}',
                        f'ID/length/tag corroborated; tag {tag:02X}; payload {len(payload)} bytes.']
                 if literal:

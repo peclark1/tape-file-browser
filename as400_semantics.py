@@ -8,6 +8,7 @@ from as400_cmd import command_exploration
 from as400_config import device_identity_candidates
 from as400_dasd import decode_format_fields, SOURCE_ENTRY_LENGTH, SOURCE_RECORD_DATA_LENGTH
 from as400_jobs import job_description_names
+from as400_messages import MAX_PRIMARY, WINDOW, decode_message_index, read_message_record
 from as400_records import RecordUnavailable, field_value
 
 Scalar = str | int | bool
@@ -57,6 +58,7 @@ class Interpreter:
         self.image = browser.disks
         self.release = release
         self.guest_catalog = guest_catalog
+        self._message_indexes = {}
 
     def evidence(self, source, confidence="verified"):
         return Evidence(source, self.release, confidence)
@@ -149,6 +151,8 @@ class Interpreter:
                 rows.append((item.ordinal, item.keyword, prompt))
             return ObjectView("partial", "Shows recovered command parameters. Some prompt text and validation rules are unavailable.",
                               table=Table(("Position", "Parameter", "Prompt"), tuple(rows), evidence))
+        if obj.type_code == "0E/03":
+            return self.messages(obj, start)
         if obj.type_code == "19/0E":
             _, payload = self.browser.document(obj)
             evidence = self.evidence("Saved document byte stream")
@@ -156,6 +160,38 @@ class Interpreter:
                               message="The document is available for export in its original format.",
                               export_kinds=("document",))
         return ObjectView("unsupported", "Detailed attributes are unavailable for this object type.")
+
+    def messages(self, obj, start):
+        address = obj.segment.virtual_address
+        if address not in self._message_indexes:
+            self._message_indexes[address] = decode_message_index(self.prefix(obj, MAX_PRIMARY), address)
+        entries, warnings = self._message_indexes[address]
+        storage = [segment for segment in self.browser.segments.segments
+                   if segment.header.segment_type == 0x0280 and segment.owner_key == obj.segment.owner_key]
+        rows = []
+        incomplete = bool(warnings)
+        if not entries:
+            empty = warnings == ("Stored count is zero; no message index traversed.",)
+            return ObjectView("empty" if empty else "partial", "No saved messages." if empty else "The message index is incomplete.")
+        for entry in entries[start:start + WINDOW]:
+            self.image._checkpoint()
+            value = "Unavailable"
+            if len(storage) == 1 and entry.offsets[0]:
+                try:
+                    _, payload, literal = read_message_record(self.image, storage[0], entry.identifier,
+                                                              "first", entry.offsets[0])
+                    value = "".join(c if c.isprintable() else "\ufffd" for c in payload.decode("cp037")) if literal else "Compressed text"
+                    incomplete |= not literal
+                except (ValueError, OSError):
+                    incomplete = True
+            else:
+                incomplete = True
+            rows.append((entry.identifier, value))
+        return ObjectView("partial" if incomplete else "ready",
+                          "Some message entries or text are unavailable." if incomplete else "",
+                          table=Table(("Message ID", "Stored message text"), tuple(rows),
+                                      self.evidence("Saved message index and verified literal records")),
+                          next_record=start + WINDOW if start + WINDOW < len(entries) else None)
 
     def member(self, obj, start, format_index):
         info = self.browser.member_info(obj)

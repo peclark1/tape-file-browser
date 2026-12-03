@@ -70,19 +70,21 @@ class GuestCatalog:
         for row in raw_entries:
             if not isinstance(row, dict):
                 raise ValueError("Malformed guest catalog entry")
-            identity = tuple(row.get(key) for key in ("library", "name", "type"))
+            library, name, family = (row.get(key) for key in ("library", "name", "type"))
+            identity = (library, name, family)
             fields, command = row.get("fields"), row.get("display")
             if (not all(isinstance(item, str) for item in identity)
-                    or not all(re.fullmatch(_NAME, item) for item in identity[:2])
-                    or command != _DISPLAY.get(identity[2]) or not command
+                    or not re.fullmatch(_NAME, name)
+                    or not (re.fullmatch(_NAME, library) or (library == "*MACHINE" and family == "*DEVD"))
+                    or command != _DISPLAY.get(family) or not command
                     or not isinstance(fields, dict) or identity in entries):
                 raise ValueError("Unrecognized or duplicate guest catalog entry")
             evidence = Evidence(f"OS/400 {command} on the fingerprinted capture", release, "verified")
             values = []
             for key, value in fields.items():
-                if key not in _ALLOWED[identity[2]]:
+                if key not in _ALLOWED[family]:
                     raise ValueError("Unsupported guest catalog field")
-                label, kind = _ALLOWED[identity[2]][key]
+                label, kind = _ALLOWED[family][key]
                 if kind == "integer":
                     valid = type(value) is int and 0 <= value <= 2000
                 else:
@@ -124,7 +126,8 @@ def capture_object(frames, library, name, object_type):
         "*DEVD": "Display Device Description",
     }[object_type]
     for rows in frames:
-        if rows[0].strip() != title:
+        header = rows[0].strip()
+        if header != title and not (object_type == "*DEVD" and header.startswith(title + "  ")):
             continue
         fields = {}
         properties = {}
@@ -161,10 +164,10 @@ def capture_object(frames, library, name, object_type):
                 fields["job_queue"] = f"{properties['Library']}/{properties['Job queue']}"
         else:
             device = properties.get("Device description") or properties.get("Device")
-            if library != "QSYS" or device != name:
+            if library != "*MACHINE" or device != name:
                 continue
             for label, key in (("Device type", "device_type"), ("Device model", "device_model"),
-                               ("Device category", "category")):
+                               ("Category of device", "category")):
                 if label in properties:
                     fields[key] = properties[label]
         if fields:

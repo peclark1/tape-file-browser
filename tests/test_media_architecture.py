@@ -1,17 +1,45 @@
 """Regression coverage for bounded discovery, catalog binding and shared views."""
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
 from as400_discovery import identify, selection_warnings
 from as400_guest_catalog import GuestCatalog, capture_frames, capture_object
+from as400_media import DiskSet, DiskSpec
 from as400_semantics import Interpreter
+from test_message_workflows import fixture as message_index, record as message_record
 from test_type_capabilities import Image, obj
 
 
 class MediaArchitectureTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("SOLSTICE_DASD_READER") and shutil.which("qemu-img"),
+                         "native reader and qemu-img required")
+    def test_native_range_reads_only_requested_bytes(self):
+        with TemporaryDirectory() as root:
+            raw, qcow = Path(root) / "sample.raw", Path(root) / "sample.qcow2"
+            data = bytearray(128 * 520)
+            data[8:12] = "IMD1".encode("cp037")
+            raw.write_bytes(data)
+            subprocess.run(["qemu-img", "convert", "-f", "raw", "-O", "qcow2", raw, qcow], check=True)
+            reader = Path(os.environ["SOLSTICE_DASD_READER"]).resolve()
+            with qcow.open("rb") as handle:
+                fd = handle.fileno()
+                command = [reader, str(fd), "--range"]
+                exact = subprocess.run([*command, "8", "4"], pass_fds=(fd,), capture_output=True, check=True)
+                self.assertEqual(exact.stdout, bytes(data[8:12]))
+                outside = subprocess.run([*command, str(len(data) - 1), "2"], pass_fds=(fd,), capture_output=True)
+                self.assertNotEqual(outside.returncode, 0)
+                self.assertFalse(outside.stdout)
+            self.assertTrue(identify(qcow, native_reader=reader).load_source_evidence)
+            with DiskSet([DiskSpec("1", raw), DiskSpec("2", qcow)], native_reader=reader) as disks:
+                self.assertEqual(disks.duplicate_captures({raw, qcow}), (("1", "2"),))
+                self.assertNotEqual(disks.fingerprints()["1"], disks.fingerprints()["2"])
+
     def test_matching_disk_tables_give_inventory_evidence_without_assigning_capture(self):
         with TemporaryDirectory() as root:
             root = Path(root)
@@ -87,3 +115,30 @@ class MediaArchitectureTests(unittest.TestCase):
         page[0x100] = 3
         image.pages[data_area.segment.start_lba] = bytes(page)
         self.assertEqual(interpreter.view(data_area).state, "unsupported")
+
+    def test_message_family_uses_the_same_structured_table(self):
+        message_file = obj("ZMSG", (0x0E, 3))
+        message_file.external_type_hint = "*MSGF"
+        data = message_index()
+        message_file.segment.virtual_address = 0x100000
+        message_file.segment.owner_key = (1, 0x100000)
+        message_file.segment.extents = (SimpleNamespace(start_lba=10, virtual_address=0x100000,
+                                                         pages=len(data) // 512),)
+        storage_extent = SimpleNamespace(start_lba=40, virtual_address=0x200000, pages=1)
+        storage = SimpleNamespace(header=SimpleNamespace(segment_type=0x0280), owner_key=(1, 0x100000),
+                                  pages=1, virtual_address=0x200000, extents=(storage_extent,))
+        image = Image([(message_file, data)])
+        image.assert_unchanged = lambda: None
+        image._checkpoint = lambda: None
+        content = bytearray(512)
+        record = message_record()
+        content[96:96 + len(record)] = record
+        image.pages[40] = content
+        interpreter = Interpreter(SimpleNamespace(disks=image, segments=SimpleNamespace(segments=[storage])), "V2R3")
+        view = interpreter.view(message_file)
+        self.assertEqual(view.state, "ready")
+        self.assertEqual(view.table.rows, (("TST0001", "Synthetic message &1."),))
+        image.pages[40][100] = 0x81
+        view = interpreter.view(message_file)
+        self.assertEqual(view.state, "partial")
+        self.assertEqual(view.table.rows, (("TST0001", "Compressed text"),))
