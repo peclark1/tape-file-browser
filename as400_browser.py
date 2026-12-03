@@ -41,6 +41,11 @@ class Browser:
         self.by_library = defaultdict(list)
         self.by_file = defaultdict(list)
         self.by_address = defaultdict(list)
+        self.libraries_by_name = defaultdict(list)
+        self.libraries_by_address = {}
+        for library in self.inventory.libraries:
+            self.libraries_by_name[library.name].append(library)
+            self.libraries_by_address[library.segment.virtual_address] = library
         self.catalog = StorageCatalog(self.inventory, self.segments)
         self._member_info = {}
         self._formats = {}
@@ -53,6 +58,14 @@ class Browser:
         self._members = defaultdict(list)
         for member in self.inventory.members():
             self._members[member.epa.context.key, member.member_file_name].append(member)
+
+    def library_objects(self, library):
+        objects = self.by_library.get(library.name, ())
+        if len(self.libraries_by_name[library.name]) == 1:
+            return objects
+        # A name shared by multiple contexts is ambiguous. Preserve targets
+        # whose complete EPA context pointer identifies this exact library.
+        return [obj for obj in objects if obj.epa.context.key == library.object_address.key]
 
     def members(self, file):
         if self.by_file[file.epa.context.key, file.name] != [file]:
@@ -230,7 +243,7 @@ class Browser:
         exported = []
         bulk = kind == "sources"
         candidates = (self.members(obj) if obj.type_code == "19/01"
-                      else [member for member in self.by_library[obj.name] if member.is_member_cursor]) if bulk else [obj]
+                      else [member for member in self.library_objects(obj) if member.is_member_cursor]) if bulk else [obj]
         with private_export(destination) as directory:
             for member in candidates:
                 self.disks._checkpoint()

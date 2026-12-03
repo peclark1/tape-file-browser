@@ -60,6 +60,24 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(before, {spec.unit: hashlib.sha256(spec.path.read_bytes()).hexdigest() for spec in chosen})
         self.assertFalse(Path(f"{self.disk1}.lock").exists())
 
+    def test_duplicate_library_names_preserve_distinct_primary_contexts(self):
+        for disk, va, name in ((self.disk1, BASE, "FIRST"), (self.disk2, BASE + 0x10000, "SECOND")):
+            library = make_segment_page(va, segment_type=0x0190, object_type=4,
+                                        object_subtype=1, name="ZQATEST",
+                                        context_extender=0, context_address=0)
+            item = make_segment_page(va + PAGE_SIZE, segment_type=0x0180, object_type=0x19,
+                                     object_subtype=1, name=name,
+                                     context_extender=1, context_address=va)
+            self.make_disk(disk, va, library)
+            with disk.open("r+b") as image:
+                image.seek(4097 * 520)
+                image.write(make_header(va + PAGE_SIZE) + item)
+        with DiskSet([DiskSpec("1", self.disk1), DiskSpec("2", self.disk2)]) as disks:
+            first, second = disks.index().libraries
+            browser = Browser(disks)
+            self.assertEqual([obj.name for obj in browser.library_objects(first)], ["FIRST"])
+            self.assertEqual([obj.name for obj in browser.library_objects(second)], ["SECOND"])
+
     def test_missing_unit_and_duplicate_candidates(self):
         with DiskSet([DiskSpec("1", self.disk1), DiskSpec("4", self.root / "missing.img")]) as disks:
             self.assertFalse(disks.index().libraries)
