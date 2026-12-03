@@ -39,7 +39,7 @@ credentials and keep all transcripts private.
 
 Follow-on packs provide isolated `delete-library`, `source-file`,
 `fixed-file`, `add-member`, `rename-member`, `folder`, `insert-record`,
-`source-record`, `replace-record` and `clear-record` cases for `run-pair --experiment`. Stage each preceding
+`replace-record` and `clear-record` cases for `run-pair --experiment`. Stage each preceding
 treatment checkpoint as the baseline for the next operation. Each pack
 requires an independently verified guest confirmation and a clean STOP.
 The creation and deletion cases below were verified against the guest. Further
@@ -183,6 +183,11 @@ matching saved ordinal and status. IBM’s command reference describes
 the temporary DFU model separately from the V2R3 experiment.
 [IBM UPDDTA reference](https://www.ibm.com/docs/en/i/7.5.0?topic=ssw_ibm_i_75%2Fcl%2Fupddta.htm)
 
+UPDDTA rejected the source physical file with “is not a data file.” The
+source schema and member allocation experiments are complete for this
+fixture. A controlled source-line insertion needs the Source Entry
+Utility or another V2R3-supported source-file facility.
+
 The corrected V2R3 DFU run added one record, confirmed the observed
 **End Data Entry** screen, independently displayed `MEDIA LAB RECORD`
 through DSPPFM, and powered the guest off. The recovered QDDS record
@@ -190,6 +195,16 @@ window had two entries. The exact sixteen CP037 bytes occurred in user
 ordinal 1 at status `80`, with a separate default entry at ordinal 0.
 The lookup reported no incomplete-storage warning. This is a controlled
 known-content reference for the existing fixed-record decoder.
+
+From that checkpoint, the control retained the original row. The
+DFU change treatment displayed the new value through DSPPFM and
+verified it offline at the same ordinal 1 and status `80`. The old
+value was absent from the replacement checkpoint. The independent
+CLRPFM treatment reported the synthetic member cleared and powered
+off normally. Its recovered data-space layout declared zero user
+records, with one readable default entry. The GUI integration test
+also displayed and exported the original controlled row and verified
+the exported bytes.
 
 ### Instrumentation boundary
 
