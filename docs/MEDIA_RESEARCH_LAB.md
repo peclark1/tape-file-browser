@@ -38,8 +38,8 @@ credentials and keep all transcripts private.
    compare actual DSPLIB observations before assigning binary semantics.
 
 Follow-on packs provide isolated `delete-library`, `source-file`,
-`fixed-file`, `add-member`, `rename-member`, `folder`, `insert-record` and
-`source-record` cases for `run-pair --experiment`. Stage each preceding
+`fixed-file`, `add-member`, `rename-member`, `folder`, `insert-record`,
+`source-record`, `replace-record` and `clear-record` cases for `run-pair --experiment`. Stage each preceding
 treatment checkpoint as the baseline for the next operation. Each pack
 requires an independently verified guest confirmation and a clean STOP.
 The creation and deletion cases below were verified against the guest. Further
@@ -179,9 +179,17 @@ DFU **WORK WITH DATA IN A FILE** view in **ENTRY** mode. The insert pack
 uses that actual screen and checks the result through DSPPFM before
 powering off. The `records` verifier requires an exact CP037 string or
 hexadecimal value, excludes the default entry, and reports only the
-matching saved ordinal and status. IBM's command reference describes
+matching saved ordinal and status. IBM’s command reference describes
 the temporary DFU model separately from the V2R3 experiment.
 [IBM UPDDTA reference](https://www.ibm.com/docs/en/i/7.5.0?topic=ssw_ibm_i_75%2Fcl%2Fupddta.htm)
+
+The corrected V2R3 DFU run added one record, confirmed the observed
+**End Data Entry** screen, independently displayed `MEDIA LAB RECORD`
+through DSPPFM, and powered the guest off. The recovered QDDS record
+window had two entries. The exact sixteen CP037 bytes occurred in user
+ordinal 1 at status `80`, with a separate default entry at ordinal 0.
+The lookup reported no incomplete-storage warning. This is a controlled
+known-content reference for the existing fixed-record decoder.
 
 ### Instrumentation boundary
 

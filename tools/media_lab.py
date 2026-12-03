@@ -79,6 +79,8 @@ TREATMENTS = {
     "fixed-file": "v2r3-create-fixed-file.pack",
     "insert-record": "v2r3-insert-fixed-record.pack",
     "source-record": "v2r3-insert-source-record.pack",
+    "replace-record": "v2r3-replace-fixed-record.pack",
+    "clear-record": "v2r3-clear-fixed-record.pack",
     "folder": "v2r3-create-folder.pack",
     "add-member": "v2r3-add-member.pack",
     "rename-member": "v2r3-rename-member.pack",

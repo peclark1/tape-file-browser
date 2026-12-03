@@ -1,0 +1,31 @@
+# Copies a stopped disposable baseline from --from DIR/baseline.
+release V2R3
+let USER = env SOLSTICE_LAB_USER
+let PW = env SOLSTICE_LAB_PASSWORD
+grace 60s
+on "Verification of System Password Failed" field 1 "2"; key enter
+on "Bypass the System Password" key f9
+on "Change System Serial Number" fail "unexpected machine identity prompt"
+on "Display Missing Disk Units" fail "baseline disk set is incomplete"
+on "IPL or Install the System" field 1 "1"; key enter
+on "Select Products to Work with PTFs" key f3
+on "IPL Options" key enter
+on "Edit Rebuild of Access Paths" key enter
+on "PRT010002 not available. (C R)" and "Reply . . ." field 1 "C"; key enter
+on "Display Messages" key enter
+on "End of Job" fail "interactive job ended before OS/400 command entry"
+wait "IPL Step in Progress"
+on title "Sign On" and "Password" sleep 20s; field 1 $USER; field 2 $PW; key enter
+on title "Sign On" and not "Password" sleep 20s; field 1 $USER; key enter
+
+phase 1 "Remove the one synthetic record with a native member clear"
+  from baseline
+  boot B N
+  budget 25m
+  stall 8m
+  step "AS/400 Main Menu" 20m
+    fill "Selection or command" "CLRPFM FILE(ZQAX4K1/QXADATA) MBR(QXADATA)"; key enter
+  step "QXADATA" and "cleared" 90s
+    fill "Selection or command" "PWRDWNSYS OPTION(*IMMED) RESTART(*NO)"; key enter
+  end exit GUEST
+  keep treatment
