@@ -1,5 +1,8 @@
 # AS/400 media research lab
 
+With access to the private VM Manager repository, see
+[Disk Explorer setup and usage](https://github.com/peclark1/solstice-vm-launcher/blob/feature/as400-disk-explorer/docs/DISK_EXPLORER.md).
+
 Use a known installed D02 V2R3 system as the seed. Keep QA runs and raw outputs
 outside the repository. The operator profile must belong to the disposable
 research installation. Current native QA builds can log the values typed
@@ -79,8 +82,9 @@ cases have separate runtime results.
 | Incomplete set and cancelling background work | Synthetic Qt and storage tests |
 | Dirty, active and unsettled images refused | Synthetic storage tests |
 | Guest experiment control and treatment | The V2R3 CRTLIB/DSPLIB case and paired no-operation control reached clean guest power-off. The library was recovered only in the treatment. |
-| Storage-directory checkpoint decoding | See the [ASDE evidence](AS400_ASDE_RESEARCH.md). Instrument the loader during checkpoint restore and correlate pointer/generation with the same clean capture before implementing a root decoder. |
-| Additional controlled operations | Pending guest reference captures for CRTSRCPF, CRTPF, member add/rename, format/record updates, overlapping access paths, multi-extent and disk placement, QDOC and IFS. |
+| File and member allocation | Controlled V2R3 source and fixed file creation, member addition and rename, and QDOC folder creation corroborated by clean guest checkpoints. |
+| Fixed-record changes | Controlled V2R3 insert, replace, and clear. The original record was also verified in the Qt browser and JSON export. |
+| Storage-directory checkpoint decoding | See the [ASDE evidence](AS400_ASDE_RESEARCH.md) and [remaining cases](#remaining-cases). |
 
 The `v2r3-clean-d02` baseline reached sign-on and IPL Options but its
 interactive job ended abnormally on side A. Explicit initial-menu fields
@@ -210,6 +214,17 @@ off normally. Its recovered data-space layout declared zero user
 records, with one readable default entry. The GUI integration test
 also displayed and exported the original controlled row and verified
 the exported bytes.
+
+## Remaining cases
+
+| Case | Next evidence needed |
+| --- | --- |
+| Known source-line contents | Capture the V2R3 SEU input-field map or use another supported source-file editor. Write a known line and compare guest display, recovered sequence/date/source bytes, and the source export. |
+| Keyed files and overlapping access paths | Use a controlled keyed file with known values, then change one record or key and compare the saved records and access paths. |
+| Extent allocation and disk placement | Capture a file allocation that the guest confirms spans several extents or disk units, with enough known contents to verify reads across the boundaries. |
+| Deeper QDOC paths | Capture nested folders and a known document payload, then verify parent relationships and exported bytes. |
+| ASDE/SMVT storage-directory root | Correlate the loader's pointer and generation with the same clean checkpoint, then repeat on an independent capture. See [ASDE evidence](AS400_ASDE_RESEARCH.md). |
+| Release-specific CISC layouts and RISC/IFS | Confirm the V2R1 CISC origin and validate release-specific record layouts separately. For RISC, use a known guest object and IFS file with independently verified contents. |
 
 ### Instrumentation boundary
 
