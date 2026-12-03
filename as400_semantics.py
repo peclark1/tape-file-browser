@@ -104,6 +104,26 @@ class Interpreter:
                         common.remove(item.name)
         return tuple(values)
 
+    def member_inventory_status(self, obj, recovered_count):
+        """Report only evidence-backed counts; equality is not proof of identity."""
+        observed = None
+        if self.guest_catalog:
+            observed = next((item.value for item in
+                             self.guest_catalog.properties_for(obj, self.browser)
+                             if item.name == "observed_member_count"), None)
+        if observed is None:
+            if recovered_count == 0:
+                return "No members recovered. Actual member count unknown."
+            return f"Members recovered: {recovered_count:,}. Actual member count unknown."
+        if observed == recovered_count == 0:
+            return "No members in file (OS/400 reported 0 on this capture)."
+        if observed == recovered_count:
+            return f"{recovered_count:,} of {observed:,} members recovered (count matches OS/400)."
+        if recovered_count < observed:
+            return f"{recovered_count:,} of {observed:,} members recovered — incomplete inventory."
+        return (f"{recovered_count:,} members recovered; OS/400 reported {observed:,}. "
+                "Inventory discrepancy.")
+
     def member_metadata(self, member, *, include_records=False):
         values = {"name": member.member_name}
         try:
