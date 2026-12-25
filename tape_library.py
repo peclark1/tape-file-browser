@@ -148,21 +148,42 @@ class TapeLibrary:
         db.close()
         return {"indexed": indexed, "reused": reused, "files": files, "errors": errors}
 
-    def find(self, name):
-        if not self.path.exists():
-            return []
+    def find_many(self, names, roots=None):
+        """Query existing cached labels without walking the collection.
+
+        Optional configured roots constrain an older index after settings edits.
+        Stale signatures are excluded, not reindexed implicitly.
+        """
+        names = sorted(set(names))
+        result = {name: [] for name in names}
+        if not names or not self.path.exists():
+            return result
+        scope = None if roots is None else [(Path(r.path).resolve(), r.recursive) for r in roots]
         with self._connect() as db:
-            rows = db.execute("SELECT f.path,f.ordinal,i.signature FROM files f JOIN images i USING(path) "
-                              "WHERE f.name=? ORDER BY f.path,f.ordinal", (name,)).fetchall()
+            rows = []
+            for i in range(0, len(names), 500):
+                batch = names[i:i+500]
+                marks = ",".join("?" for _ in batch)
+                rows.extend(db.execute("SELECT f.name,f.path,f.ordinal,i.signature FROM files f "
+                                       "JOIN images i USING(path) WHERE f.name IN ("+marks+") "
+                                       "ORDER BY f.path,f.ordinal", batch).fetchall())
         db.close()
-        result = []
-        for path, ordinal, stamp in rows:
-            try:
-                if signature(path) == stamp:
-                    result.append((path, ordinal))
-            except (OSError, ValueError):
-                pass
+        valid = {}
+        for name, path, ordinal, stamp in rows:
+            if scope is not None and not any(Path(path).parent == root or
+                    (recursive and root in Path(path).parents) for root, recursive in scope):
+                continue
+            if path not in valid:
+                try:
+                    valid[path] = signature(path) == stamp and not Path(path).is_symlink()
+                except (OSError, ValueError):
+                    valid[path] = False
+            if valid[path]:
+                result[name].append((path, ordinal))
         return result
+
+    def find(self, name):
+        return self.find_many([name])[name]
 
 
 def _record_hashes(image, item):

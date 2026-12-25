@@ -276,6 +276,45 @@ class GTKNavigationTests(unittest.TestCase):
                 win.text_buffer.get_start_iter(), win.text_buffer.get_end_iter(), True))
             win._donor_dialog.response(self.Gtk.ResponseType.CLOSE)
 
+    def test_guided_repair_search_review_back_and_preview(self):
+        from tape_library import LibrarySettings, SearchRoot, TapeLibrary
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            base=root/"base.tap"
+            donor=root/"donor.tap"
+            write(base,labeled("COBOL",data=(b"aaa",b"bad"))+
+                  labeled("OFFICE",seq=2,volume=False,data=(b"old",)),error=(1,1))
+            write(donor,labeled("COBOL",data=(b"aaa",b"bbb"))+
+                  labeled("OFFICE",seq=2,volume=False,data=(b"new",)))
+            win=self.module.TapeBrowserWindow(self.app)
+            self.addCleanup(win.destroy)
+            win.library_settings=LibrarySettings()
+            win.tape_library=TapeLibrary(root/"cache.sqlite3")
+            win.open_images=[self.module.OpenImageState(open_tape_image(str(p))) for p in (base,donor)]
+            win._rebuild_image_rows()
+            win.image_list.select_row(win.image_list.get_row_at_index(0))
+            win.catalog_button.set_active(True)
+            win._run_ibm_operation=lambda message,work,complete:complete(work())
+            win.on_repair_tape(None)
+            wizard=win._repair_wizard
+            self.assertTrue(wizard.target_checks[1].get_active())
+            self.assertFalse(wizard.target_checks[2].get_active())
+            wizard.target_checks[2].set_active(True)  # manual restore-damage selection
+            wizard.dialog.response(self.Gtk.ResponseType.ACCEPT)
+            self.assertEqual(len(wizard.donor_pickers),2)
+            wizard.donor_pickers[1][0].set_selected(1)
+            wizard.donor_pickers[2][0].set_selected(1)
+            self.assertFalse(wizard.dialog.get_widget_for_response(self.Gtk.ResponseType.ACCEPT).get_sensitive())
+            wizard.review_check.set_active(True)
+            self.assertTrue(wizard.dialog.get_widget_for_response(self.Gtk.ResponseType.ACCEPT).get_sensitive())
+            wizard.dialog.response(self.Gtk.ResponseType.ACCEPT)
+            self.assertEqual(len(wizard.review["builder_plan"]["replacements"]),2)
+            self.assertFalse(wizard.unresolved_check.get_visible())
+            wizard.dialog.response(self.Gtk.ResponseType.APPLY)
+            self.assertEqual(wizard.donor_pickers[2][0].get_selected(),1)
+            wizard.dialog.response(self.Gtk.ResponseType.CANCEL)
+            self.assertFalse((root/"base-repaired.tap").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

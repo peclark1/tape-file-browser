@@ -332,3 +332,32 @@ QSS1.L2924.A02: 2/51 readable target positions matched, 49 differed,
 unequal counts with matching HDR2; correctly review-only. Temporary
 image copies and cache removed after the test. User desktop configuration
 and large-collection behavior remain to be tested.
+
+## Guided repair wizard — 2026-12-25
+
+Successor `feature/ibm-guided-repair` on donor library PR #60. User reported
+real collection index works, initial scan ~10 min. Wizard explicit three
+steps: choose physical SIMH base and suspect entries (auto detected + manual
+restore failures), batch donor discovery/evidence and selection, and
+review/save. Cached search defaults to no recursive scan; optional refresh
+and configured-root filtering. Parses candidate images once per batch.
+Shares exact builder structural preflight functions; blocked donors visible
+but unselectable, review-only selections require explicit acknowledgment,
+unique strong donors can be selected only by button. Final map labels every
+IBM entry retain/replace/unresolved; raw unclassified sections retained.
+Both selected-but-retained and unselected suspect files plus predicted
+remaining flagged records require final acknowledgment. Uses existing
+source SHA-256 plan and no-clobber verified writer; provenance includes
+explicit evidence/decision context. Tests cover batch/no refresh,
+scope, flagged and manual targets, blocked candidates, stale data,
+weak evidence acknowledgment, unresolved flags and verified derivative.
+Local 54 unit cases passed, GTK class skipped; CI tests page transitions.
+
+Read-only temporary historical QDOC diagnostic: base 314 observed vs 313
+declared blocks, one flagged target record; diagnostic donor 0/313 readable
+positions matched, permitted by structural writer but review-only; correctly
+required acknowledgment; preview predicted 21 remaining unrelated flags.
+No real historical derivative retained or published. No restore compatibility
+claim. Next user desktop validation and disposable Solstice test with a
+genuinely matching donor. Further work: multi-volume repair and licensed
+program group/aggregate construction workspace.
