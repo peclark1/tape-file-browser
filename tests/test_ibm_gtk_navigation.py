@@ -212,6 +212,35 @@ class GTKNavigationTests(unittest.TestCase):
             win._builder_preview_dialog.response(self.Gtk.ResponseType.CANCEL)
             self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), ["base.tap", "donor.tap"])
 
+    def test_filename_mapping_and_remembered_chooser_folder(self):
+        from tape_preferences import FileDialogPreferences, FileNameMappings
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            image = root / "mapped.tap"
+            write(image, labeled("Q5728CB1.B00"))
+            win = self.module.TapeBrowserWindow(self.app)
+            self.addCleanup(win.destroy)
+            win.file_preferences = FileDialogPreferences(root)
+            win.filename_mappings = FileNameMappings(root)
+            win.open_images = [self.module.OpenImageState(open_tape_image(str(image)))]
+            win._rebuild_image_rows()
+            win.image_list.select_row(win.image_list.get_row_at_index(0))
+            win.catalog_button.set_active(True)
+            self.assertIn("#COBLIB", win.ibm_strings.get_string(0))
+            self.assertIn("inferred", win.ibm_strings.get_string(0))
+            self.assertIn("Filename interpretation", win.text_buffer.get_text(
+                win.text_buffer.get_start_iter(), win.text_buffer.get_end_iter(), True))
+            columns = win.ibm_view.get_columns()
+            self.assertEqual(columns.get_item(2).get_title(), "Description")
+            self.assertIn("#COBLIB", win._map_buttons[0].get_tooltip_text())
+            win.file_preferences.remember(image)
+            class Chooser:
+                def set_current_folder(self, folder):
+                    self.path = folder.get_path()
+            chooser = Chooser()
+            win._restore_dialog_folder(chooser)
+            self.assertEqual(chooser.path, str(root))
+
 
 if __name__ == "__main__":
     unittest.main()

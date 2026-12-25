@@ -1055,3 +1055,49 @@ This is **not** a saved-object integrity or version compatibility check.
 Use disposable Solstice VMs to validate experimental restores. No automatic
 donor selection, multi-volume reconstruction, object decoding, reordering,
 adding/removing files or release conversion is performed.
+
+### Remembered file locations and IBM filename descriptions
+
+Open, Convert, Extract File, and Tape Builder Save share the last directory
+selected in a file chooser, persisted in
+`$XDG_CONFIG_HOME/tape-file-browser/file-dialogs.json` (normally under
+`~/.config`). Cancelled dialogs do not change it. If a saved directory
+disappears, the chooser falls back to the current image's directory or GTK's
+default. No preferences are written into a tape.
+
+The IBM Files table has an optional-description column and Properties includes
+the confidence and source of the filename interpretation. Map tooltips also
+show descriptions. The original label, sequence, and section remain unchanged.
+The bundled `ibm_file_mappings.json` maps observed historical file families
+and gives supporting references. It distinguishes documented legacy labels
+from inferred V1R1 product/option mappings. An exact match or a glob describes
+a filename, not the saved objects, and must never be used as a substitute for
+capture/restore validation.
+
+To extend or override the mapping, create
+`~/.config/tape-file-browser/ibm-file-mappings.json` (or use
+`$XDG_CONFIG_HOME/tape-file-browser/ibm-file-mappings.json`):
+
+```json
+[
+  {
+    "pattern": "Q5728CB1.B00",
+    "description": "COBOL/400 — System/36 support installation component",
+    "confidence": "user",
+    "source": "My reviewed research notes"
+  }
+]
+```
+
+A pattern can be an exact name or shell-style glob. User rules take precedence
+over bundled rules, exact names over globs within each layer, and globs are
+evaluated in listed order. Confidence must be `documented`, `inferred`, or
+`user`; provide a source. Unknown labels are blank rather than guessed.
+Restart the app to reload edits. A malformed custom file falls back to built-in
+mappings with a diagnostic in Properties and the CLI. Installing/updating
+the browser does not overwrite the user mapping.
+
+For scripting, `python3 tape_tool.py catalog image.tap --descriptions`
+includes descriptions; with `--json`, each entry gains an `interpretation`
+object (or null). Existing catalog JSON remains unchanged without the flag.
+See [V1R1 distribution label research](docs/V1R1_DISTRIBUTION_LABELS.md).

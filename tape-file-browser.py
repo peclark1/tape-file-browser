@@ -31,6 +31,7 @@ from tape_formats import (
 )
 from tape_text import format_ebcdic, ebcdic_text, size_summary
 from tape_builder import plan_tape, build_tape
+from tape_preferences import FileDialogPreferences, FileNameMappings
 from tape_payload import PayloadStream, prepare_viewer_copy, viewer_argv, search_bytes
 
 APP_ID = "com.peclark.TapeFileBrowser"
@@ -63,6 +64,8 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.active_image_index: int | None = None
         self.tap: TapeImage | None = None
         self.initial_paths = list(initial_paths or [])
+        self.file_preferences = FileDialogPreferences()
+        self.filename_mappings = FileNameMappings()
         self._file_dialog = None
         self._convert_dialog = None
         self._busy_window = None
@@ -242,13 +245,16 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.ibm_view.set_show_row_separators(True)
         for i, (title, width) in enumerate((
             ("Seq", 52), ("File name", 155), ("Records", 80),
-            ("Bytes", 105), ("Capture", 145), ("Structure", 155), ("Sec", 70), ("Source", 155),
+            ("Bytes", 105), ("Capture", 145), ("Structure", 155), ("Sec", 70), ("Source", 155), ("Description", 300),
         )):
             column = Gtk.ColumnViewColumn.new(title, self._make_ibm_column_factory(i))
             column.set_fixed_width(width)
             column.set_resizable(True)
             column.set_expand(i == 1)
-            self.ibm_view.append_column(column)
+            if i == 8:
+                self.ibm_view.insert_column(2, column)
+            else:
+                self.ibm_view.append_column(column)
         self.ibm_selection.connect("notify::selected", self.on_ibm_selected)
         self.ibm_view.connect("activate", self.on_ibm_activated)
         ibm_scroll = Gtk.ScrolledWindow()
@@ -485,7 +491,8 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                 label.set_max_width_chars(1)
                 label.set_hexpand(True)
                 button.set_child(label)
-                button.set_tooltip_text(self._source_name(source) + "\n" + segment.tooltip)
+                interpretation = self.filename_mappings.display(segment.name) if segment.ibm_index is not None else ""
+                button.set_tooltip_text(self._source_name(source) + "\n" + segment.tooltip + ("\n" + interpretation if interpretation else ""))
                 button.connect("clicked", self._on_map_clicked, source, segment)
                 if segment.ibm_index is not None:
                     gesture = Gtk.GestureClick.new()
@@ -879,6 +886,14 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         if self._ibm_mode():
             self._populate_navigation()
 
+    def _restore_dialog_folder(self, dialog, fallback=None):
+        folder = self.file_preferences.folder(fallback)
+        if folder is not None:
+            try:
+                dialog.set_current_folder(Gio.File.new_for_path(str(folder)))
+            except GLib.Error:
+                pass
+
     def on_open_clicked(self, _button):
         dialog = Gtk.FileChooserNative.new(
             "Open Tape Images",
@@ -887,6 +902,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             "Open",
             "Cancel",
         )
+        self._restore_dialog_folder(dialog, Path(self.tap.path).parent if self.tap else None)
         dialog.set_select_multiple(True)
         self._add_tape_filters(dialog)
         dialog.connect("response", self.on_file_dialog_response)
@@ -908,6 +924,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                         paths.append(path)
 
             if paths:
+                self.file_preferences.remember(paths[0])
                 self.load_tapes(paths)
         finally:
             self._file_dialog = None
@@ -1139,7 +1156,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                                      f"{sum(p.item.data_bytes for p in row.parts):,}",
                                      row.capture_status, row.status, "–".join(str(p.item.section) for p in row.parts)]
                     sources = " / ".join(self._source_name(p.volume_index) for p in row.parts)
-                    values.append("\t".join(cols + [sources]))
+                    values.append("\t".join(cols + [sources, self.filename_mappings.display(item.name)]))
                 self.ibm_strings.splice(0, 0, values)
                 if self._ibm_rows:
                     first = states[0]
@@ -1264,7 +1281,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                        "Extract/Compare are not yet available for a joined chain."]
             details.extend(row.warnings + row.notes)
             for p in row.parts:
-                details.extend(["", self._source_name(p.volume_index), ibm_file_details(p.item)])
+                details.extend(["", self._source_name(p.volume_index), self.filename_mappings.details(p.item.name) + ibm_file_details(p.item)])
             self._set_view_text("\n".join(details), f"IBM file properties — {item.name}")
         if self._volume_warnings and len(self._browse_states) > 1:
             self.text_buffer.insert(self.text_buffer.get_end_iter(), "\n\nVolume-set review:\n" + "\n".join(self._volume_warnings))
@@ -1288,7 +1305,9 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
 
     def _show_properties(self, item, state):
         reason = extraction_block_reason(state.image, state.catalog, item)
-        details = ibm_file_details(item)
+        details = self.filename_mappings.details(item.name) + ibm_file_details(item)
+        if self.filename_mappings.warnings:
+            details += "\n\nMapping configuration warnings:\n" + "\n".join(self.filename_mappings.warnings)
         if reason:
             details += f"\n\nExtract File unavailable: {reason}."
         if state.catalog.warnings:
@@ -1631,7 +1650,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             if not matches:
                 continue
             row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-            row.append(Gtk.Label(label=item.summary(), xalign=0, wrap=True))
+            row.append(Gtk.Label(label=item.summary() + (" — " + self.filename_mappings.display(item.name) if self.filename_mappings.lookup(item.name) else ""), xalign=0, wrap=True))
             picker = Gtk.DropDown.new_from_strings(["Keep base file"] + [
                 f"{os.path.basename(path)} — {candidate.summary()}" for path, candidate in matches])
             picker.set_enable_search(True)
@@ -1687,6 +1706,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                 return
             chooser = Gtk.FileChooserNative.new("Save new experimental tape", self,
                 Gtk.FileChooserAction.SAVE, "Build", "Cancel")
+            self._restore_dialog_folder(chooser, Path(plan["base"]["path"]).parent)
             chooser.set_current_name(Path(plan["base"]["path"]).stem + "-derivative.tap")
             self._builder_save_dialog = chooser
 
@@ -1697,6 +1717,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                 native.destroy()
                 if not path:
                     return
+                self.file_preferences.remember(path)
                 if Path(path).suffix.lower() != ".tap":
                     path += ".tap"
                 self._run_ibm_operation("Building and verifying new tape…",
@@ -1782,6 +1803,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         dialog = Gtk.FileChooserNative.new("Extract IBM file (preserve original labels)", self,
                                            Gtk.FileChooserAction.SAVE, "Extract", "Cancel")
         safe_name = "".join(c if c.isascii() and (c.isalnum() or c in "._-") else "_" for c in item.name)
+        self._restore_dialog_folder(dialog, Path(state.image.path).parent)
         dialog.set_current_name(f"{safe_name or 'IBM-file'}-entry-{item.ordinal}.tap")
         self._extract_dialog = dialog
 
@@ -1793,6 +1815,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                 path = gio_file.get_path() if gio_file else None
                 if not path:
                     return
+                self.file_preferences.remember(path)
                 if Path(path).suffix.lower() != ".tap":
                     path += ".tap"
                 self._run_ibm_operation("Extracting and verifying IBM file…",
@@ -1922,6 +1945,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             "Convert",
             "Cancel",
         )
+        self._restore_dialog_folder(dialog, Path(self.tap.path).parent)
         dialog.set_current_name(default_name)
         self._add_tape_filters(dialog)
         dialog.connect("response", self.on_convert_dialog_response)
@@ -1940,6 +1964,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             if not path:
                 return
 
+            self.file_preferences.remember(path)
             suffix = Path(path).suffix.lower()
             if suffix not in {".tap", ".aws", ".awstape"}:
                 default_extension = (

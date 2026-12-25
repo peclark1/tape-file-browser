@@ -277,3 +277,26 @@ output logical records verified. The test donor was a diagnostic label
 derivative, NOT evidence of matching saved contents. Neither a new tape
 nor any captured data was retained or published. Desktop right-click and
 actual restore compatibility require user validation on disposable copies.
+
+## Persistent file dialogs and descriptive IBM label mapping — 2026-12-25
+
+Successor `feature/ibm-filename-mappings` on PR #58. Shared last directory
+persisted atomically in XDG config (accepted Open, Convert, Extract and Builder
+Save); missing/invalid preference files cannot block the operation. External
+bundled and user-override JSON mappings describe, never rename, IBM files.
+GUI table, properties, map tooltip, builder rows and opt-in CLI catalog
+descriptions use the same mapping. User override precedence, confidence,
+malformed input and default JSON compatibility tested.
+
+Read-only catalog of the available V1R1 distribution image found 117 entries,
+all with matching recorded block counts, no flagged records, and no gaps.
+All 117 labels mapped; legacy label semantics supported directly by IBM
+SC41-9993-02 (V2R3 Central Site Distribution Guide), Appendix A; REDP0042
+identifies the 5728 program IDs, SC41-9878-00 option families and English
+language code. V1R1 component patterns and CP037 library-name signatures
+corroborate inferred mapping; no binary decoder or compatibility claim.
+See docs/V1R1_DISTRIBUTION_LABELS.md. No source tape or private contents
+committed. Local unit tests (45 cases plus GTK class skipped locally);
+GTK/Xvfb CI regression includes mapping column, properties, map tooltip,
+remembered chooser location. Next: desktop test and compare actual V1R1M2
+donor components with the new descriptions before any hybrid restore.
