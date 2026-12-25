@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 
 from tape_formats import open_tape_image
@@ -18,7 +19,7 @@ class GTKNavigationTests(unittest.TestCase):
         try:
             import gi
             gi.require_version("Gtk", "4.0")
-            from gi.repository import Gtk, Gio
+            from gi.repository import Gtk, Gio, GLib
         except (ImportError, ValueError):
             raise unittest.SkipTest("GTK4 bindings unavailable")
         if not Gtk.init_check():
@@ -29,6 +30,7 @@ class GTKNavigationTests(unittest.TestCase):
         sys.modules[spec.name] = cls.module
         spec.loader.exec_module(cls.module)
         cls.Gtk = Gtk
+        cls.GLib = GLib
         cls.app = Gtk.Application(application_id="com.peclark.TapeFileBrowser.Test",
                                   flags=Gio.ApplicationFlags.NON_UNIQUE)
         cls.app.register(None)
@@ -52,8 +54,24 @@ class GTKNavigationTests(unittest.TestCase):
             win.catalog_button.set_active(True)
             self.assertEqual(win.ibm_strings.get_n_items(),2)
             self.assertEqual(win.ibm_selection.get_selected(),1)
-            self.assertEqual(win.record_strings.get_n_items(),6)
+            self.assertFalse(win.record_box.get_visible())
+            self.assertEqual(win.record_strings.get_n_items(),0)
+            self.assertEqual(len(win._map_segments),2)
+            self.assertTrue(win._map_buttons[1].has_css_class("tape-map-selected"))
             self.assertIn("NEXT",win.record_title.get_text())
+            win.present()
+            deadline = time.monotonic() + 2
+            while win.map_sizer.get_width() <= 0 and time.monotonic() < deadline:
+                self.GLib.MainContext.default().iteration(False)
+                time.sleep(.01)
+            self.assertGreater(win.map_sizer.get_width(),0)
+            win.map_scale.set_selected(1)
+            self.assertTrue(all(b.get_size_request()[0] >= 28 for b in win._map_buttons))
+            win._map_buttons[0].emit("clicked")
+            self.assertEqual(win.ibm_selection.get_selected(),0)
+            win.on_ibm_activated(None,1)
+            self.assertTrue(win.record_box.get_visible())
+            self.assertEqual(win.record_strings.get_n_items(),6)
             win.ibm_selection.set_selected(0)
             win.record_selection.set_selected(3)
             self.assertIn("raw section 1",win.record_title.get_text())
@@ -61,6 +79,11 @@ class GTKNavigationTests(unittest.TestCase):
             self.assertEqual(win.ibm_strings.get_n_items(),1)
             win.image_list.select_row(win.image_list.get_row_at_index(0))
             self.assertEqual(win.ibm_selection.get_selected(),0)
+            self.assertEqual(win.record_selection.get_selected(),3)
+            win.inspector_button.set_active(False)
+            self.assertEqual(win.record_strings.get_n_items(),0)
+            self.assertIn("properties",win.record_title.get_text())
+            win.on_ibm_records(None,None)
             self.assertEqual(win.record_selection.get_selected(),3)
             win.on_ibm_properties(None,None)
             self.assertIn("properties",win.record_title.get_text())
@@ -73,6 +96,10 @@ class GTKNavigationTests(unittest.TestCase):
             win.image_list.select_row(win.image_list.get_row_at_index(2))
             self.assertEqual(win.ibm_strings.get_n_items(),0)
             self.assertFalse(win.lookup_action("ibm-extract").get_enabled())
+            self.assertEqual(len(win._map_segments),1)
+            win._map_buttons[0].emit("clicked")
+            self.assertFalse(win._ibm_mode())
+            self.assertTrue(win.record_box.get_visible())
             win.raw_button.set_active(True)
             self.assertEqual(win.file_strings.get_n_items(),1)
 
