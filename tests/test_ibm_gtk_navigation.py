@@ -92,12 +92,13 @@ class GTKNavigationTests(unittest.TestCase):
             win._context_popover.get_child().get_first_child().emit("clicked")
             self.assertIn("properties", win.record_title.get_text())
             # A stale popup must not perform a file action on another row.
+            win.inspector_button.set_active(False)
             win._popup_file_menu(win._map_buttons[1])
             stale = win._context_popover.get_child().get_first_child().get_next_sibling()
             win.ibm_selection.set_selected(0)
             stale.emit("clicked")
             self.assertFalse(win.record_box.get_visible())
-            while self.GLib.MainContext.default().pending():
+            for _ in range(20):
                 self.GLib.MainContext.default().iteration(False)
             win.on_ibm_activated(None,1)
             self.assertTrue(win.record_box.get_visible())
