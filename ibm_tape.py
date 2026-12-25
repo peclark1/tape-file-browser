@@ -256,6 +256,19 @@ def browse_catalog(image: TapeImage) -> IBMCatalog:
                           warnings=[f"Catalog probe failed: {exc}"])
 
 
+def extraction_block_reason(image: TapeImage, catalog: IBMCatalog, item: IBMFile) -> str | None:
+    """UI and writer share the same conservative label/structure preflight."""
+    if item.status != "complete section" or item.section != 1:
+        return "Extraction requires an unambiguous complete section 1 with EOF"
+    if item.error_records or item.label_errors or image.gaps:
+        return "Extraction refuses flagged records or images with gap markers"
+    if len(catalog.volumes) != 1 or catalog.volumes[0].error:
+        return "Extraction requires exactly one unflagged VOL1 label"
+    if catalog.volumes[0].raw_section > item.header_index:
+        return "Volume label does not precede selected header"
+    return None
+
+
 def extract_ibm_file(image: TapeImage, ordinal: int, output_path: str) -> dict:
     """Write a verified standalone SIMH derivative retaining original labels.
 
@@ -283,15 +296,10 @@ def extract_ibm_file(image: TapeImage, ordinal: int, output_path: str) -> dict:
     if len(matches) != 1:
         raise ValueError(f"No IBM catalog entry {ordinal}")
     item = matches[0]
-    if item.status != "complete section" or item.section != 1:
-        raise ValueError("Extraction requires an unambiguous complete section 1 with EOF")
-    if item.error_records or item.label_errors or image.gaps:
-        raise ValueError("Extraction refuses flagged records or images with gap markers")
-    if len(catalog.volumes) != 1 or catalog.volumes[0].error:
-        raise ValueError("Extraction requires exactly one unflagged VOL1 label")
+    reason = extraction_block_reason(image, catalog, item)
+    if reason:
+        raise ValueError(reason)
     volume = catalog.volumes[0]
-    if volume.raw_section > item.header_index:
-        raise ValueError("Volume label does not precede selected header")
     dest = Path(output_path).expanduser().absolute()
     if dest.suffix.lower() != ".tap":
         raise ValueError("Extraction output must end in .tap")
@@ -372,8 +380,108 @@ def compare_ibm_files(left_image: TapeImage, left_ordinal: int,
             hashlib.sha256(left_image.read_record(x)).digest() !=
             hashlib.sha256(right_image.read_record(y)).digest()):
             different.append(idx)
-    return {"left": a.to_dict(), "right": b.to_dict(), "different_record_positions": different,
+    return {"left_path": left_image.path, "right_path": right_image.path,
+            "left": a.to_dict(), "right": b.to_dict(), "different_record_positions": different,
             "left_extra_records": max(0, len(ar)-len(br)),
             "right_extra_records": max(0, len(br)-len(ar)),
             "data_equivalent": not different and len(ar)==len(br),
             "warning": "Positional data-record comparison only; labels, provenance, structural validity and restore compatibility are separate."}
+
+
+@dataclass(frozen=True)
+class IBMRecordRef:
+    """Raw record coordinate for one selectable IBM-file record."""
+    role: str
+    section: int
+    record: int
+
+
+def ibm_record_refs(image: TapeImage, item: IBMFile) -> list[IBMRecordRef]:
+    """Expose header, data and trailer in physical order without reading payloads."""
+    return [IBMRecordRef(role, index, record.number)
+            for role, index in (("Header", item.header_index),
+                                ("Data", item.data_index),
+                                ("Trailer", item.trailer_index))
+            if index is not None
+            for record in image.files[index].records]
+
+
+def ibm_file_columns(item: IBMFile) -> tuple[str, ...]:
+    """Separate display columns; ordinals and sequence numbers are distinct."""
+    return (str(item.sequence) if item.sequence is not None else "?",
+            item.name or "(unnamed)", f"{item.observed_records:,}",
+            f"{item.data_bytes:,}", item.capture_status,
+            item.status)
+
+
+def ibm_file_details(item: IBMFile) -> str:
+    """Detailed metadata with raw fields and explicit capture limitations."""
+    lines = [f"File:              {item.name or '(unnamed)'}",
+             f"Catalog entry:     {item.ordinal}",
+             f"IBM sequence:      {item.sequence}",
+             f"IBM section:       {item.section}",
+             f"Volume ID:         {item.volume or '(unknown)'}",
+             f"Volume set:        {item.volume_set or '(unknown)'}",
+             f"Created (raw):     {item.creation_raw!r}",
+             f"Expires (raw):     {item.expiration_raw!r}",
+             f"Block format:      {item.block_format}",
+             f"Block length:      {item.block_length}",
+             f"Record length:     {item.record_length}",
+             f"Observed records:  {item.observed_records:,}",
+             f"Declared blocks:   {item.declared_blocks}",
+             f"Data bytes:        {item.data_bytes:,}",
+             f"Flagged records:   {item.error_records} data, {item.label_errors} label",
+             f"Structure:         {item.status}",
+             f"Capture:           {item.capture_status}",
+             f"Raw sections:      H={item.header_index} D={item.data_index} T={item.trailer_index}",
+             f"Trailer type:      {item.trailer_kind or '(missing)'}"]
+    if item.section is not None and item.section > 1:
+        lines.append("Later-volume section: preceding-volume dependencies have not been resolved.")
+    lines.extend(f"Warning: {issue}" for issue in item.issues)
+    lines.extend(["", "Original label records (CP037):"])
+    lines.extend(f"  {label.kind} section {label.raw_section}, record {label.record}: {label.text}"
+                 for label in item.labels)
+    lines.extend(["", "Select a record above to inspect its contents.",
+                  "Capture status is not proof of saved-content integrity or restore compatibility."])
+    return "\n".join(lines)
+
+
+def matching_ibm_files(name: str, catalogs: list[IBMCatalog]) -> list[tuple[int, IBMFile]]:
+    """Return all exact named candidates, including duplicates and suspect sections."""
+    if not name:
+        return []
+    return [(index, item) for index, catalog in enumerate(catalogs)
+            for item in catalog.files if item.name == name]
+
+
+def extract_ibm_file_with_report(image: TapeImage, ordinal: int, output_path: str) -> dict:
+    """GUI convenience: keep the verified report next to the new image, no clobber."""
+    import json
+    import os
+    from pathlib import Path
+    import tempfile
+
+    report_path = Path(str(Path(output_path).expanduser().absolute()) + ".extraction.json")
+    if report_path.exists() or report_path.is_symlink():
+        raise FileExistsError(f"Provenance report already exists: {report_path}")
+    report = extract_ibm_file(image, ordinal, output_path)
+    temp_path = None
+    try:
+        report["report_path"] = str(report_path)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=report_path.parent,
+                                         prefix=f".{report_path.name}.", delete=False) as handle:
+            temp_path = handle.name
+            json.dump(report, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(temp_path, report_path)
+    except OSError as exc:
+        # The tape is already independently verified and published. Report that
+        # success separately from the failed sidecar; keep JSON in the UI.
+        report.pop("report_path", None)
+        report["report_write_error"] = str(exc)
+    finally:
+        if temp_path is not None:
+            os.unlink(temp_path)
+    return report

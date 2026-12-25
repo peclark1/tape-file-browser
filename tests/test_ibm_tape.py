@@ -7,7 +7,9 @@ import struct
 import tempfile
 import unittest
 
-from ibm_tape import catalog_ibm, compare_ibm_files, extract_ibm_file
+from ibm_tape import (catalog_ibm, compare_ibm_files, extract_ibm_file,
+                      extraction_block_reason, extract_ibm_file_with_report,
+                      ibm_file_columns, ibm_file_details, ibm_record_refs, matching_ibm_files)
 from tape_formats import ERR, GAP, EOM, TMK, convert_tape, open_tape_image
 from tape_tool import main
 
@@ -146,6 +148,60 @@ class IBMTests(unittest.TestCase):
         self.assertFalse(result["data_equivalent"])
         self.assertEqual(result["different_record_positions"],[2])
         self.assertEqual(result["right_extra_records"],1)
+
+
+    def test_named_navigation_preserves_raw_coordinates(self):
+        cat = self.catalog(labeled(seq=8)+labeled("NEXT",seq=12,volume=False))
+        image = open_tape_image(str(self.source))
+        self.assertEqual([(r.role,r.section,r.record) for r in ibm_record_refs(image,cat.files[0])],
+                         [("Header",0,1),("Header",0,2),("Header",0,3),
+                          ("Data",1,1),("Data",1,2),("Trailer",2,1),("Trailer",2,2)])
+        self.assertEqual([(r.role,r.section,r.record) for r in ibm_record_refs(image,cat.files[1])],
+                         [("Header",3,1),("Header",3,2),("Data",4,1),("Data",4,2),
+                          ("Trailer",5,1),("Trailer",5,2)])
+        self.assertEqual(ibm_file_columns(cat.files[1])[:4],("12","NEXT","2","6"))
+        self.assertIn("IBM sequence:      12",ibm_file_details(cat.files[1]))
+
+    def test_missing_trailer_and_empty_data_navigation(self):
+        cat = self.catalog(labeled()[:2])
+        image = open_tape_image(str(self.source))
+        self.assertEqual([r.role for r in ibm_record_refs(image,cat.files[0])],
+                         ["Header"]*3+["Data"]*2)
+        self.assertIn("incomplete",ibm_file_details(cat.files[0]))
+        self.assertTrue(extraction_block_reason(image,cat,cat.files[0]))
+        cat = self.catalog(labeled(data=()))
+        image = open_tape_image(str(self.source))
+        self.assertEqual([r.role for r in ibm_record_refs(image,cat.files[0])],
+                         ["Header"]*3+["Trailer"]*2)
+
+    def test_donor_matches_include_duplicates_and_bad_candidates(self):
+        cat = self.catalog(labeled(seq=1)+labeled(seq=2,volume=False,count=9))
+        other = self.root/"other.tap"
+        write(other,labeled("OTHER")+labeled("TEST",seq=2,volume=False))
+        othercat = catalog_ibm(open_tape_image(str(other)))
+        matches = matching_ibm_files("TEST",[cat,othercat])
+        self.assertEqual([(i,f.ordinal) for i,f in matches],[(0,1),(0,2),(1,2)])
+        self.assertEqual(matches[1][1].status,"structural warning")
+        self.assertEqual(matching_ibm_files("",[cat]),[])
+        self.assertEqual(matching_ibm_files("test",[cat]),[])
+
+    def test_gui_extraction_report_and_no_clobber(self):
+        self.catalog(labeled())
+        image = open_tape_image(str(self.source))
+        out = self.root/"output.tap"
+        report = extract_ibm_file_with_report(image,1,str(out))
+        report_path = Path(report["report_path"])
+        self.assertEqual(json.loads(report_path.read_text()),report)
+        self.assertTrue(report["verified"])
+        self.assertTrue(out.exists())
+        other = self.root/"other.tap"
+        other_report = Path(str(other)+".extraction.json")
+        other_report.write_text("existing")
+        with self.assertRaises(FileExistsError):
+            extract_ibm_file_with_report(image,1,str(other))
+        self.assertFalse(other.exists())
+        self.assertEqual(other_report.read_text(),"existing")
+
 
 
 if __name__ == "__main__":

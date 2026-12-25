@@ -70,3 +70,46 @@ Then add saved projects, GUI editing, donor discovery, and controlled restore
 tests. V1R1M2 donor media was not present among the local test captures; locate
 and catalog the approved donor before asserting any Office stream is suitable.
 Keep the full SAV88 + V1R1M2 Office hybrid acceptance experiment open.
+
+
+## 2026-12-25 — GTK named-file navigation increment
+
+Successor branch `feature/ibm-tape-navigation`, stacked on PR #51; the
+original catalog branch remains unchanged.
+
+- Separate Raw Sections / IBM Files navigation modes, with a structured
+  named-file list and header/data/trailer record references. Individual
+  file sections remain distinct; multi-volume files are not joined.
+- Per-image selections in both modes, raw fallback for unlabeled media,
+  label properties, and explicit capture versus structural status.
+- File actions for properties, exact-name donor discovery across other open
+  images (including duplicate and suspect candidates), explicit file-to-file
+  data comparison, and conservative extraction with a JSON sidecar.
+  Extraction remains restricted to eligible complete section-1 files; the
+  later-volume sections of SAV88 are not automatically exportable.
+- Comparisons remain positional, not automatic block alignment. No donor
+  is selected automatically and no original image is modified.
+- The public repo contains only synthetic test fixtures; no private tape
+  data or provenance reports are included.
+
+Validation: 23 tape tests passed; the optional GTK4 navigation smoke test
+was skipped because no graphical display was available. Python compilation
+passed. Run the desktop smoke test from the checkout with
+`python3 -m unittest discover -s tests -p test_ibm_gtk_navigation.py -v`.
+The previous catalog report was confirmed working on the user's GTK desktop
+with SAV88 volume 2 (46 recognized sections); the new navigation still
+requires an interactive desktop test.
+
+Next: validate this interface on the historical collections, then implement
+a persistent base/donor assembly plan with explicit volume and label handling,
+preflight checks, verified output and per-file provenance. Tape assembly is
+not implemented in this increment.
+
+Additional read-only regression validation for this increment used the
+available historical captures: SAV88 V1 (8 catalog entries, 5,453 mapped
+records), SAV88 V2 (46 entries, 4,259 mapped records), and the standalone
+QDOC test tape (1 entry, 7 mapped records). All mapped data counts matched
+their catalog entries and raw coordinates were in physical order. The QDOC
+GUI extraction helper produced a verified derivative and JSON sidecar in a
+temporary directory. These capture variants need not have identical record
+counts to other passes of the same physical tapes.
