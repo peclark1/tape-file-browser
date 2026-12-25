@@ -32,6 +32,7 @@ from tape_formats import (
 from tape_text import format_ebcdic, ebcdic_text, size_summary
 from tape_builder import plan_tape, build_tape
 from tape_preferences import FileDialogPreferences, FileNameMappings
+from tape_library import LibrarySettings, SearchRoot, TapeLibrary, evaluate_donors, signature
 from tape_payload import PayloadStream, prepare_viewer_copy, viewer_argv, search_bytes
 
 APP_ID = "com.peclark.TapeFileBrowser"
@@ -66,6 +67,13 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.initial_paths = list(initial_paths or [])
         self.file_preferences = FileDialogPreferences()
         self.filename_mappings = FileNameMappings()
+        self.tape_library = TapeLibrary()
+        self.library_config_error = None
+        try:
+            self.library_settings = LibrarySettings.load()
+        except (ValueError, OSError) as exc:
+            self.library_settings = LibrarySettings()
+            self.library_config_error = str(exc)
         self._file_dialog = None
         self._convert_dialog = None
         self._busy_window = None
@@ -119,6 +127,10 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.compare_button.set_sensitive(False)
         self.compare_button.connect("clicked", self.on_compare_clicked)
         header.pack_start(self.compare_button)
+        self.library_button = Gtk.Button(label="Tape Library…")
+        self.library_button.set_tooltip_text("Configure donor search directories and refresh the local index")
+        self.library_button.connect("clicked", self.on_tape_library)
+        header.pack_start(self.library_button)
 
         modes = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         modes.add_css_class("linked")
@@ -930,7 +942,8 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             self._file_dialog = None
             dialog.destroy()
 
-    def load_tapes(self, paths):
+    def load_tapes(self, paths, keep_selection=False):
+        previous = self.active_image_index if keep_selection else None
         existing = {os.path.realpath(state.image.path) for state in self.open_images}
         pending = []
         for path in paths:
@@ -970,12 +983,12 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                     images.append(open_tape_image(path))
                 except Exception as exc:
                     errors.append((path, str(exc)))
-            GLib.idle_add(self._load_finished, images, errors)
+            GLib.idle_add(self._load_finished, images, errors, previous)
 
         threading.Thread(target=worker, daemon=True).start()
         return False
 
-    def _load_finished(self, images, errors):
+    def _load_finished(self, images, errors, previous=None):
         first_new_index = len(self.open_images)
         self.open_images.extend(OpenImageState(image=image) for image in images)
 
@@ -985,7 +998,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self._rebuild_image_rows()
 
         if images:
-            row = self.image_list.get_row_at_index(first_new_index)
+            row = self.image_list.get_row_at_index(previous if previous is not None else first_new_index)
             if row:
                 self.image_list.select_row(row)
 
@@ -1084,7 +1097,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             "ibm-compare": single and item.data_index is not None and any(
                 other is not state and any(f.data_index is not None for f in other.catalog.files)
                 for other in self.open_images),
-            "ibm-donors": ready and len(self.open_images) > 1,
+            "ibm-donors": ready,
             "ibm-builder": single and state.image.format_name == "SIMH" and len(self.open_images) > 1,
         }
         for name, enabled in rules.items():
@@ -1595,25 +1608,204 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         dlg.connect("response",respond)
         dlg.present()
 
+    def on_tape_library(self, _button):
+        dialog = Gtk.Dialog(title="Tape Library — donor search directories", transient_for=self, modal=True)
+        dialog.set_default_size(780, 420)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Save directories", Gtk.ResponseType.APPLY)
+        dialog.add_button("Save and refresh index", Gtk.ResponseType.ACCEPT)
+        content = dialog.get_content_area()
+        content.set_spacing(8)
+        for edge in ("top", "bottom", "start", "end"):
+            getattr(content, f"set_margin_{edge}")(12)
+        content.append(Gtk.Label(label="Only these directories are searched. Tape images are opened read-only.", xalign=0, wrap=True))
+        if self.library_config_error:
+            content.append(Gtk.Label(label="Settings could not be loaded: " + self.library_config_error, xalign=0, wrap=True))
+        scroll = Gtk.ScrolledWindow(vexpand=True)
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        scroll.set_child(rows)
+        content.append(scroll)
+        entries = []
+        auto = Gtk.CheckButton(label="Automatically open a unique strong donor match (read-only)")
+        auto.set_active(self.library_settings.auto_open)
+        add_button = Gtk.Button(label="Add directory…")
+        content.append(add_button)
+        content.append(auto)
+
+        def add_row(path, recursive):
+            row = Gtk.Box(spacing=8)
+            title = Gtk.Label(label=path, xalign=0, hexpand=True, wrap=True)
+            title.set_tooltip_text(path)
+            checkbox = Gtk.CheckButton(label="Include subdirectories")
+            checkbox.set_active(recursive)
+            remove = Gtk.Button(label="Remove")
+            row.append(title)
+            row.append(checkbox)
+            row.append(remove)
+            rows.append(row)
+            entry = (path, checkbox, row)
+            entries.append(entry)
+            def delete(*_):
+                entries.remove(entry)
+                rows.remove(row)
+            remove.connect("clicked", delete)
+
+        for root in self.library_settings.roots:
+            add_row(root.path, root.recursive)
+
+        def choose(*_):
+            native = Gtk.FileChooserNative.new("Add tape search directory", dialog,
+                Gtk.FileChooserAction.SELECT_FOLDER, "Add", "Cancel")
+            self._library_folder_chooser = native
+            self._restore_dialog_folder(native)
+            def picked(chooser, response):
+                file = chooser.get_file() if response == Gtk.ResponseType.ACCEPT else None
+                path = file.get_path() if file else None
+                self._library_folder_chooser = None
+                chooser.destroy()
+                if path:
+                    path = os.path.realpath(path)
+                    if not any(e[0] == path for e in entries):
+                        add_row(path, True)
+            native.connect("response", picked)
+            native.show()
+        add_button.connect("clicked", choose)
+
+        def respond(dlg, response):
+            if response in (Gtk.ResponseType.APPLY, Gtk.ResponseType.ACCEPT):
+                settings = LibrarySettings(tuple(SearchRoot(p, check.get_active()) for p,check,_ in entries),
+                                           auto.get_active())
+                try:
+                    settings.save()
+                except (OSError, ValueError) as exc:
+                    self._show_error("Could not save search directories", str(exc))
+                    return
+                self.library_settings = settings
+                self.library_config_error = None
+                dlg.destroy()
+                if response == Gtk.ResponseType.ACCEPT:
+                    self._run_ibm_operation("Refreshing tape library…",
+                        lambda: self._refresh_library(settings), self._library_refresh_result)
+            else:
+                dlg.destroy()
+        dialog.connect("response", respond)
+        self._library_dialog = dialog
+        dialog.present()
+
+    def _refresh_library(self, settings):
+        def progress(index,total,path):
+            if index == 1 or index == total or index % 20 == 0:
+                GLib.idle_add(self._update_busy_dialog,
+                    f"Cataloging tape images {index:,}/{total:,}…\n{os.path.basename(path)}")
+        return self.tape_library.refresh(settings.roots, progress)
+
+    def _library_refresh_result(self, report):
+        lines = [f"New or updated images: {report['indexed']:,}",
+                 f"Unchanged images: {report['reused']:,}",
+                 f"Indexed IBM file entries: {report['files']:,}"]
+        lines.extend(report["errors"])
+        self._set_view_text("\n".join(lines), "Tape library index")
+        self._show_info("Tape library refreshed", "\n".join(lines[:3]) +
+                        (f"\n{len(report['errors'])} issue(s); see the report." if report["errors"] else ""))
+
     def on_ibm_donors(self, _action, _parameter):
         row = self._selected_row()
         if not row:
             return
         item = row.parts[0].item
-        excluded = [self._browse_states[p.volume_index] for p in row.parts]
-        lines = [f"Exact file-name candidates for {item.name}", "",
-                 "Name matches are leads, not proof of compatible saved contents.", ""]
-        candidates = matching_ibm_files(item.name, [s.catalog for s in self.open_images])
-        matches = [(self.open_images[i], f) for i, f in candidates if all(self.open_images[i] is not s for s in excluded)]
-        for other, candidate in matches:
-            lines.extend([other.image.path, "  " + candidate.summary(),
-                          f"  Volume {candidate.volume or '?'}; raw sections H={candidate.header_index} D={candidate.data_index} T={candidate.trailer_index}"])
-            lines.extend(f"  Warning: {issue}" for issue in candidate.issues)
-        if not matches:
-            lines.append("No exact name matches in other open images.")
-        else:
-            lines.append("\nUse Compare With to select a candidate explicitly.")
-        self._set_view_text("\n".join(lines), f"Donor candidates — {item.name}")
+        paths = [s.image.path for s in self.open_images]
+        excluded = [self._browse_states[p.volume_index].image.path for p in row.parts]
+        settings = self.library_settings
+        expected = item.to_dict() if len(row.parts) == 1 else None
+
+        def work():
+            library = None
+            notes = []
+            if settings.roots:
+                try:
+                    refresh = self._refresh_library(settings)
+                    notes = refresh["errors"]
+                    library = self.tape_library
+                except (OSError, ValueError, RuntimeError) as exc:
+                    notes = [f"Library unavailable: {exc}"]
+                except Exception as exc:
+                    notes = [f"Library index error: {exc}"]
+            report = evaluate_donors(excluded[0], item.ordinal if expected else None,
+                                     item.name, paths, library, excluded, expected)
+            report["errors"] = notes + report["errors"]
+            strong = [c for c in report["candidates"] if c["strong"]]
+            auto_image = None
+            if settings.auto_open and len(strong) == 1 and not strong[0]["loaded"]:
+                try:
+                    path = strong[0]["path"]
+                    if signature(path) != strong[0]["signature"]:
+                        raise ValueError("Donor changed since comparison")
+                    auto_image = open_tape_image(path)
+                    if signature(path) != strong[0]["signature"]:
+                        auto_image = None
+                        raise ValueError("Donor changed while opening")
+                except (OSError, ValueError) as exc:
+                    report["errors"].append(f"Automatic read-only open failed: {exc}")
+            return report, auto_image
+
+        self._run_ibm_operation("Finding and comparing donor candidates…", work, self._donor_result)
+
+    def _donor_result(self, result):
+        report, auto_image = result
+        if auto_image is not None and all(os.path.realpath(s.image.path) != os.path.realpath(auto_image.path)
+                                          for s in self.open_images):
+            self._load_finished([auto_image], [], self.active_image_index)
+            for candidate in report["candidates"]:
+                if candidate["path"] == os.path.realpath(auto_image.path):
+                    candidate["loaded"] = True
+            report["auto_opened"] = auto_image.path
+        candidates = report["candidates"]
+        lines = [f"Exact-name candidates for {report['name']}", "", report["warning"], ""]
+        if report.get("auto_opened"):
+            lines.append("Automatically opened read-only: " + report["auto_opened"])
+        for c in candidates:
+            lines += [f"{c['rank'].upper()} — {c['path']}", "  " + c["summary"]]
+            if "matched" in c:
+                lines.append(f"  {c['matched']}/{c['target_readable']} readable target positions agree; "
+                             f"{c['mismatched']} disagree; {c['flagged_positions_with_readable_same_length_donor']} "
+                             "flagged target positions have a readable same-length donor")
+                lines.append(f"  Equal record counts: {c['same_count']}; matching HDR2: {c['matching_hdr2']}")
+            lines.append("")
+        if not candidates:
+            lines.append("No exact-name candidates. Use Tape Library… to configure search directories.")
+        if report["errors"]:
+            lines += ["", "Search issues:", *report["errors"]]
+        text = "\n".join(lines)
+        self._set_view_text(text, f"Donor candidates — {report['name']}")
+        if not candidates:
+            return
+        dialog = Gtk.Dialog(title=f"Find Donors — {report['name']}", transient_for=self, modal=True)
+        dialog.set_default_size(900, 550)
+        dialog.add_button("Close", Gtk.ResponseType.CLOSE)
+        open_button = dialog.add_button("Open selected donor", Gtk.ResponseType.ACCEPT)
+        content = dialog.get_content_area()
+        content.set_spacing(8)
+        picker = Gtk.DropDown.new_from_strings([f"{c['rank']} — {os.path.basename(c['path'])} — entry {c['ordinal']}"
+                                                 + (" (open)" if c["loaded"] else "") for c in candidates])
+        picker.set_enable_search(True)
+        content.append(picker)
+        scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True)
+        scroll.set_child(self._make_text_view(text))
+        content.append(scroll)
+        def changed(*_):
+            index = picker.get_selected()
+            open_button.set_sensitive(index < len(candidates) and not candidates[index]["loaded"])
+        changed()
+        picker.connect("notify::selected",changed)
+        self._donor_dialog = dialog
+        def respond(dlg, response):
+            index = picker.get_selected()
+            dlg.destroy()
+            self._donor_dialog = None
+            if response == Gtk.ResponseType.ACCEPT and index < len(candidates):
+                self.load_tapes([candidates[index]["path"]], keep_selection=True)
+        dialog.connect("response",respond)
+        dialog.present()
 
     def on_ibm_builder(self, _action, _parameter):
         state = self._selected_ibm_state()

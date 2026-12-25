@@ -1101,3 +1101,45 @@ For scripting, `python3 tape_tool.py catalog image.tap --descriptions`
 includes descriptions; with `--json`, each entry gains an `interpretation`
 object (or null). Existing catalog JSON remains unchanged without the flag.
 See [V1R1 distribution label research](docs/V1R1_DISTRIBUTION_LABELS.md).
+
+### Tape Library and enhanced Find Donors
+
+Choose **Tape Library…** in the header to configure directories containing
+SIMH `.tap` or AWS `.aws` / `.awstape` images. Add or remove directories,
+choose **Include subdirectories** separately for each root, and save.
+**Save and refresh index** scans the selected directories immediately. No
+directory is searched by default, and child symlinks, unsupported extensions
+and non-regular files are skipped. Search configuration is stored in
+`$XDG_CONFIG_HOME/tape-file-browser/tape-library.json` (normally
+`~/.config/tape-file-browser/`). The disposable SQLite catalog is stored
+under `$XDG_CACHE_HOME/tape-file-browser/library-v1.sqlite3` (normally
+`~/.cache/tape-file-browser/`); it contains paths, file-change signatures,
+IBM filenames and entry ordinals, not copied tape payloads.
+
+In IBM Files mode, **Find Donors** works even with only one image open.
+It refreshes the configured collection, reusing catalog entries for unchanged
+images, and evaluates name matches from both open and indexed images. Removed,
+unavailable, changed or malformed images cannot be used as current cached
+candidates. Matched candidates are reopened read-only and the actual records
+are compared against the observed unflagged target positions. The result
+reports matching/differing positions, flagged positions with readable
+same-length donor data, record counts, HDR2 agreement and capture status.
+
+A strong positional match requires a structurally complete section-1 target
+and donor, no gaps or flagged labels, an unflagged donor, matching HDR2,
+equal record counts, at least one readable target record, agreement at every
+readable target position, and same-length donor data for all flagged target
+positions. Later sections or joined chains, missing records, and other
+ambiguities are review-only. Matching positions are **not proof** of aligned
+missing blocks, release compatibility or saved-object integrity. The
+index does not infer OS/400 release from a filename, and identical copies
+are not independent physical captures.
+
+Use **Open selected donor** to load a candidate read-only without changing
+the active base image. Optionally enable **Automatically open a unique
+strong donor match** in Tape Library. If several strong entries exist, no
+candidate is opened automatically. No replacement is selected or performed
+automatically. Continue to the existing Tape Builder for explicit selection
+and verified derivative output. Multi-volume donor chain evaluation, archive
+container indexing, product aggregation and the full guided wizard remain
+future increments.

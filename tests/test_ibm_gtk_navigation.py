@@ -118,8 +118,13 @@ class GTKNavigationTests(unittest.TestCase):
             self.assertEqual(win.record_selection.get_selected(),3)
             win.on_ibm_properties(None,None)
             self.assertIn("properties",win.record_title.get_text())
+            original_runner = win._run_ibm_operation
+            win._run_ibm_operation = lambda message, work, complete: complete(work())
             win.on_ibm_donors(None,None)
             self.assertIn("Donor candidates",win.record_title.get_text())
+            if getattr(win,"_donor_dialog",None):
+                win._donor_dialog.response(self.Gtk.ResponseType.CLOSE)
+            win._run_ibm_operation = original_runner
             win.raw_button.set_active(True)
             self.assertEqual(win.file_selection.get_selected(),4)
             self.assertEqual(win.record_selection.get_selected(),1)
@@ -240,6 +245,36 @@ class GTKNavigationTests(unittest.TestCase):
             chooser = Chooser()
             win._restore_dialog_folder(chooser)
             self.assertEqual(chooser.path, str(root))
+
+    def test_configured_library_discovers_and_opens_candidate(self):
+        from tape_library import LibrarySettings, SearchRoot, TapeLibrary
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root/"target.tap"
+            collection = root/"collection"
+            collection.mkdir()
+            donor = collection/"donor.tap"
+            write(target, labeled("COBOL",data=(b"aaa",b"bad")),error=(1,1))
+            write(donor, labeled("COBOL",data=(b"aaa",b"bbb")))
+            win = self.module.TapeBrowserWindow(self.app)
+            self.addCleanup(win.destroy)
+            win.library_settings = LibrarySettings((SearchRoot(str(collection)),),True)
+            win.tape_library = TapeLibrary(root/"library.sqlite3")
+            win.open_images = [self.module.OpenImageState(open_tape_image(str(target)))]
+            win._rebuild_image_rows()
+            win.image_list.select_row(win.image_list.get_row_at_index(0))
+            win.catalog_button.set_active(True)
+            self.assertTrue(win.lookup_action("ibm-donors").get_enabled())
+            win.on_tape_library(None)
+            self.assertIsNotNone(win._library_dialog)
+            win._library_dialog.response(self.Gtk.ResponseType.CANCEL)
+            win._run_ibm_operation = lambda message, work, complete: complete(work())
+            win.on_ibm_donors(None,None)
+            self.assertEqual(len(win.open_images),2)
+            self.assertEqual(win.active_image_index,0)
+            self.assertIn("Automatically opened read-only",win.text_buffer.get_text(
+                win.text_buffer.get_start_iter(), win.text_buffer.get_end_iter(), True))
+            win._donor_dialog.response(self.Gtk.ResponseType.CLOSE)
 
 
 if __name__ == "__main__":

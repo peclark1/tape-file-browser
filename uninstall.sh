@@ -11,6 +11,7 @@ IBM_MODULE_PATH="${HOME}/.local/bin/ibm_tape.py"
 PAYLOAD_MODULE_PATH="${HOME}/.local/bin/tape_payload.py"
 BUILDER_MODULE_PATH="${HOME}/.local/bin/tape_builder.py"
 PREFERENCES_MODULE_PATH="${HOME}/.local/bin/tape_preferences.py"
+TAPE_LIBRARY_MODULE_PATH="${HOME}/.local/bin/tape_library.py"
 MAPPINGS_DATA_PATH="${HOME}/.local/bin/ibm_file_mappings.json"
 DASD_MODULE_PATH="${HOME}/.local/bin/as400_dasd.py"
 GUIDED_MODULE_PATH="${HOME}/.local/bin/as400_5250.py"
@@ -57,6 +58,7 @@ rm -f \
     "${PAYLOAD_MODULE_PATH}" \
     "${BUILDER_MODULE_PATH}" \
     "${PREFERENCES_MODULE_PATH}" \
+    "${TAPE_LIBRARY_MODULE_PATH}" \
     "${MAPPINGS_DATA_PATH}" \
     "${DASD_MODULE_PATH}" \
     "${GUIDED_MODULE_PATH}" \
