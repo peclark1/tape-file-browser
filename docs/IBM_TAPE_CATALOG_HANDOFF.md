@@ -156,3 +156,34 @@ V1/V2 captures mapped 8/46 named segments and 24/138 raw segments, respectively,
 covering every physical section exactly once and preserving byte/record totals.
 Historical map input was read-only; no capture contents committed. CI GTK smoke
 test and the user's interactive Ubuntu test remain the review checkpoints.
+
+
+### Volume-set foundation (successor `feature/ibm-volume-set`)
+
+PR #53 unit and real GTK4/Xvfb jobs completed successfully; GTK test ran
+rather than skipped. Keep that branch stable for interactive desktop review.
+
+The next branch adds `tape-tool volume-set V1.tap V2.tap [--json]`. A user
+explicitly supplies order; no filename-based sorting or automatic donor
+choice. Only adjacent physical EOV/next-HDR boundaries with intact label
+structure, consistent volume-set/name/sequence/section and common recognized
+block attributes are grouped. Label flags, gaps, unrecognized boundary
+sections or mismatched identity prevent a join; flagged data are retained
+as suspect even for a structurally complete chain. Ancillary HDR2 bytes
+are kept and differences noted, not interpreted. EOF followed by a later
+section number is not evidence of a split file. No tape is written, saved
+stream decoded, or restore compatibility asserted. JSON includes each
+source position and original labels; unassigned sections remain reported.
+
+Validation: 31 headless tests passed (GTK skipped locally); covers three
+volumes, reversed order, EOF-vs-EOV, duplicate source, wrong identity,
+missing predecessors, flagged data versus labels, gap and trailing noise.
+Available SAV88 captures: 8 + 46 sections → 53 named file entries; one
+label chain spans volumes (1,315 physical data records, 32,317,440 bytes).
+It is structurally complete but suspect in this physical-capture variant;
+the user's cleaner derivative is a different input. Reversed order does
+not join. HDR2 ancillary bytes differ at the boundary; not interpreted.
+No private image data or extracted labels committed.
+
+Remaining: volume-set selection/order and grouped browsing in GTK,
+then stacked comparison maps, Tape Builder and independent restore tests.
