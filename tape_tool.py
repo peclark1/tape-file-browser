@@ -11,6 +11,7 @@ from pathlib import Path
 from functools import cached_property
 
 from tape_builder import plan_tape, build_tape
+from tape_preferences import FileNameMappings
 
 from ibm_tape import browse_catalog, catalog_ibm, catalog_volume_set, compare_ibm_files, extract_ibm_file
 
@@ -75,10 +76,25 @@ def cmd_files(args):
 
 def cmd_catalog(args):
     catalog = catalog_ibm(_open(args.image))
+    mappings = FileNameMappings() if args.descriptions else None
+    if mappings:
+        for warning in mappings.warnings:
+            print(warning, file=sys.stderr)
     if args.json:
-        print(json.dumps(catalog.to_dict(), indent=2))
+        result = catalog.to_dict()
+        if mappings:
+            for item in result["files"]:
+                match = mappings.lookup(item["name"])
+                item["interpretation"] = match.as_dict() if match else None
+        print(json.dumps(result, indent=2))
     else:
         print("\n".join(catalog.lines()))
+        if mappings:
+            print("\nFilename interpretations (not payload verification):")
+            for item in catalog.files:
+                description = mappings.display(item.name)
+                if description:
+                    print(f"{item.ordinal}: {item.name} — {description}")
     return 0
 
 
@@ -989,6 +1005,7 @@ def build_parser():
     catalog = subparsers.add_parser("catalog", help="list IBM labeled tape files")
     catalog.add_argument("image")
     catalog.add_argument("--json", action="store_true", help="emit catalog JSON")
+    catalog.add_argument("--descriptions", action="store_true", help="include evidence-labelled filename mappings")
     catalog.set_defaults(func=cmd_catalog)
 
     volumes = subparsers.add_parser("volume-set", help="catalog explicitly ordered IBM tape volumes (read-only)")
