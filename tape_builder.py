@@ -27,9 +27,13 @@ def _source(path):
     identity = {"path": path, "sha256": _sha(path)}
     image = open_tape_image(path)
     cat = catalog_ibm(image)
-    if image.gaps or len(cat.volumes) != 1 or cat.volumes[0].error:
-        raise ValueError("Source requires one unflagged VOL1 and no gap markers: " + path)
+    check_source(image, cat)
     return identity, image, cat
+
+
+def check_source(image, cat):
+    if image.gaps or len(cat.volumes) != 1 or cat.volumes[0].error:
+        raise ValueError("Source requires one unflagged VOL1 and no gap markers: " + image.path)
 
 
 def _entry(cat, ordinal):
@@ -78,8 +82,8 @@ def _description(item):
             "flagged_records": item.error_records, "issues": item.issues}
 
 
-def _prepare(base_path, replacements):
-    base_id, base, cat = _source(base_path)
+def check_base(base, cat):
+    check_source(base, cat)
     if base.format_name != "SIMH":
         raise ValueError("Initial builder requires a SIMH base image")
     expected_size = (sum(8 + r.length + (r.length & 1) for f in base.files for r in f.records)
@@ -88,6 +92,28 @@ def _prepare(base_path, replacements):
         raise ValueError("Base contains bytes outside the indexed SIMH record stream")
     if any(not 0 < r.length <= SIMH_MAX_RECORD for f in base.files for r in f.records):
         raise ValueError("Unsupported record length in base")
+
+
+def check_target(base, cat, target):
+    _slot(base, cat, target, donor=False)
+
+
+def check_replacement(base, cat, target, image, donor_cat, donor):
+    """Shared structural eligibility; no payload compatibility claim."""
+    check_source(image, donor_cat)
+    check_target(base, cat, target)
+    _slot(image, donor_cat, donor, donor=True)
+    if target.name != donor.name:
+        raise ValueError(f"{target.name}: donor filename differs")
+    if _label(target, "HDR2").text[4:] != _label(donor, "HDR2").text[4:]:
+        raise ValueError(f"{target.name}: HDR2 attributes differ")
+    if donor.observed_records > 999999:
+        raise ValueError("Donor block count cannot fit EOF1")
+
+
+def _prepare(base_path, replacements):
+    base_id, base, cat = _source(base_path)
+    check_base(base, cat)
     if not replacements:
         raise ValueError("Choose at least one explicit replacement")
     sources = {base_id["path"]: (base_id, base, cat)}
@@ -104,14 +130,7 @@ def _prepare(base_path, replacements):
         donor = _entry(donor_cat, donor_entry)
         if identity == base_id and ordinal == donor_entry:
             raise ValueError("Cannot replace an entry with itself")
-        _slot(base, cat, target, donor=False)
-        _slot(image, donor_cat, donor, donor=True)
-        if target.name != donor.name:
-            raise ValueError(f"File name mismatch: {target.name} / {donor.name}")
-        if _label(target, "HDR2").text[4:] != _label(donor, "HDR2").text[4:]:
-            raise ValueError(f"{target.name}: HDR2 attributes differ")
-        if donor.observed_records > 999999:
-            raise ValueError("Donor block count cannot fit EOF1")
+        check_replacement(base, cat, target, image, donor_cat, donor)
         changes.append({"target": _description(target), "donor": _description(donor),
                         "source": identity})
         jobs[target.data_index] = (image, donor)
@@ -161,7 +180,7 @@ def _verify(path, base, jobs):
     return image
 
 
-def build_tape(plan, output_path):
+def build_tape(plan, output_path, *, repair_context=None):
     """Revalidate plan and write verified SIMH image plus provenance JSON.
 
     No existing file may be replaced. The report is published first; if output
@@ -204,6 +223,8 @@ def build_tape(plan, output_path):
                       "verified_logical_records": image.total_records,
                       "flagged_records": image.total_errors,
                       "tape_marks": image.tape_mark_count})
+        if repair_context is not None:
+            result["repair"] = repair_context
         report_temp = Path(work) / "provenance.json"
         with report_temp.open("x", encoding="utf-8") as handle:
             json.dump(result, handle, indent=2)

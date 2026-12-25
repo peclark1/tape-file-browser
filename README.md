@@ -1143,3 +1143,43 @@ automatically. Continue to the existing Tape Builder for explicit selection
 and verified derivative output. Multi-volume donor chain evaluation, archive
 container indexing, product aggregation and the full guided wizard remain
 future increments.
+
+### Guided Repair Wizard
+
+Choose **Repair…** on the header or **Guided Repair…** from IBM File Actions
+or the context menu. The wizard constructs an experimental derivative of one
+physical SIMH base volume:
+
+1. **Base and suspect files**: pick a loaded physical base image. Detected
+   flagged records, label issues and incomplete sections are preselected.
+   Select additional files manually if OS/400 restore/installation reported
+   damage. Continuations are not automatically considered corruption.
+   The wizard shows which entries cannot be replaced under the current
+   verified writer rules. Optionally refresh the configured tape library;
+   otherwise the existing index is used without walking the directory tree.
+2. **Review donors**: search all selected eligible files in a batch, catalog
+   each matching candidate image once, and show exact-name candidates with
+   record comparison evidence and structural writer eligibility. Blocked
+   donors are listed but cannot be chosen. Every file defaults to retention;
+   **Select unique strong matches** explicitly selects a unique strong
+   eligible donor for each undecided entry. Weaker writer-eligible matches
+   require acknowledgment. The wizard never infers release compatibility.
+3. **Review and save**: the preview includes a wrapped equal-width IBM
+   file map, replacements, retained suspect/selected files and the predicted
+   remaining flagged record count. Select a map segment for its action.
+   Unresolved damage requires separate acknowledgment before saving. The
+   original tape and donor files remain read-only.
+
+The existing builder revalidates source SHA-256 identities from preview,
+writes a new no-clobber SIMH image, rereads/verifies all records, flags and
+tape marks, and writes the sibling provenance JSON. The report includes the
+wizard's explicit comparison evidence and acknowledged unresolved files.
+Back returns to donor selection; returning to base selection allows another
+search. Starting a new search clears prior donor choices. A cached search
+checks path scope and file signatures; newly added or modified images are
+not discovered until the index is refreshed or they are explicitly opened.
+
+This first wizard replaces complete independently bounded IBM data files;
+it cannot repair an unbounded label chain, rebuild a spanning multi-volume
+file, reconcile individual missing records, or convert software releases.
+It is not a proof that an OS/400 restore will succeed.

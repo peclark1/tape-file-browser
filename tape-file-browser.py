@@ -33,6 +33,7 @@ from tape_text import format_ebcdic, ebcdic_text, size_summary
 from tape_builder import plan_tape, build_tape
 from tape_preferences import FileDialogPreferences, FileNameMappings
 from tape_library import LibrarySettings, SearchRoot, TapeLibrary, evaluate_donors, signature
+from tape_repair_gui import RepairWizard
 from tape_payload import PayloadStream, prepare_viewer_copy, viewer_argv, search_bytes
 
 APP_ID = "com.peclark.TapeFileBrowser"
@@ -131,6 +132,10 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.library_button.set_tooltip_text("Configure donor search directories and refresh the local index")
         self.library_button.connect("clicked", self.on_tape_library)
         header.pack_start(self.library_button)
+        self.repair_button = Gtk.Button(label="Repair…")
+        self.repair_button.set_tooltip_text("Guided repair wizard — create a new tape using donors")
+        self.repair_button.connect("clicked", self.on_repair_tape)
+        header.pack_start(self.repair_button)
 
         modes = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         modes.add_css_class("linked")
@@ -422,6 +427,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                 color: white; background-image: none; box-shadow: none; }
             .tape-map-complete { background-color: #416e80; color: white; }
             .tape-map-continuation { background-color: #8a681d; color: white; }
+            .tape-map-replacement { background-color: #417c5a; color: white; }
             .tape-map-warning { background-color: #a33d3d; color: white; }
             .tape-map-unclassified { background-color: #60656a; color: white; }
             button.tape-map-segment.tape-map-selected { border-color: #ffad69;
@@ -710,6 +716,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             ("ibm-compare", "Compare With…", self.on_ibm_compare),
             ("ibm-donors", "Find Donors", self.on_ibm_donors),
             ("ibm-builder", "Build Tape from This Image…", self.on_ibm_builder),
+            ("ibm-repair", "Guided Repair…", self.on_repair_tape),
         )
         for name, label, handler in self._file_action_specs:
             action = Gio.SimpleAction.new(name, None)
@@ -1099,6 +1106,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                 for other in self.open_images),
             "ibm-donors": ready,
             "ibm-builder": single and state.image.format_name == "SIMH" and len(self.open_images) > 1,
+            "ibm-repair": ready and state.image.format_name == "SIMH",
         }
         for name, enabled in rules.items():
             self.lookup_action(name).set_enabled(bool(enabled))
@@ -1806,6 +1814,10 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                 self.load_tapes([candidates[index]["path"]], keep_selection=True)
         dialog.connect("response",respond)
         dialog.present()
+
+    def on_repair_tape(self, _action, _parameter=None):
+        self._repair_wizard = RepairWizard(self, self._selected_ibm_state() or self._active_state())
+        self._repair_wizard.start()
 
     def on_ibm_builder(self, _action, _parameter):
         state = self._selected_ibm_state()
