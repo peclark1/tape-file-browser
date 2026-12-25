@@ -1013,3 +1013,45 @@ Use `DSPJRN JRN(*ALL/*)` to inspect corroborated full eight-byte CISC receiver-a
 ### Journal-receiver saved parent pointer corroboration
 
 The `DSPJRNRCV` screen now also inspects the receiver primary's own eight-byte saved journal-owner address at +0x108. This is independent evidence from the journal-side +0x110/+0x240 slots, and it can link a receiver to a journal even when those two journal slots do not include the receiver. `DSPJRN` shows matching receiver-owned pointers in the other direction, retaining null/unknown variants without guessing active relationships. See [both-source address evidence](docs/JOURNAL_RECEIVER_WORKFLOW.md).
+
+### Experimental Tape Builder
+
+Open a SIMH base tape and one or more donor images. In IBM Files mode, select
+a non-joined file on the desired physical base image and choose **Build Tape
+from This Image…** from File Actions or right-click. Each file with an exact
+name match on another open image offers a donor picker. Leave unwanted changes
+at **Keep base file**, choose replacements, and select **Preview plan**. Review
+the source paths, SHA-256 identities, catalog entry numbers, and warning before
+saving a new `.tap`. A sibling `.tap.json` records the plan and verified output
+hash. The original images and existing output files are never overwritten.
+
+CLI equivalent (entry numbers are catalog ordinals, not IBM file sequences):
+
+```bash
+python3 tape_tool.py catalog base.tap
+python3 tape_tool.py catalog donor.tap
+python3 tape_tool.py plan-tape base.tap \
+    --replace 12 donor.tap 9 \
+    --replace 15 donor.tap 11 > plan.json
+# Read/review plan.json before continuing:
+python3 tape_tool.py build-tape plan.json new-derivative.tap
+```
+
+The first builder is deliberately limited to one physical SIMH base volume,
+with unambiguous same-name HDR/EOF slots and identical HDR2 attributes.
+Leading possible continuation tails and EOV spans are refused (a later section
+number requires an immediately preceding EOF and consecutive sequence).
+The donor must contain unflagged data with a matching declared block count.
+The selected base slot may have flagged data or a bad trailer block count.
+Base headers, original IBM identity, sequence, section and dates stay intact;
+only the selected data records and corresponding EOF1 block count change.
+Other observed physical records, flags and tape marks are retained; SIMH
+padding is regenerated, not preserved bit for bit. No gap markers or bytes
+outside the indexed base stream are accepted. Sources are hashed before and
+after writing, output is re-read and checked record-by-record against the
+plan, and new image and provenance are published without clobbering.
+
+This is **not** a saved-object integrity or version compatibility check.
+Use disposable Solstice VMs to validate experimental restores. No automatic
+donor selection, multi-volume reconstruction, object decoding, reordering,
+adding/removing files or release conversion is performed.

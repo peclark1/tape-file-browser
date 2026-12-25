@@ -179,6 +179,39 @@ class GTKNavigationTests(unittest.TestCase):
             self.assertEqual(win._active_state().image.path,str(paths[2]))
             self.assertEqual(len(win._map_segments),3)
 
+    def test_builder_dialog_and_preview(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory) / "base.tap"
+            donor = Path(directory) / "donor.tap"
+            write(base, labeled("OFFICE"))
+            write(donor, labeled("OFFICE", data=(b"new",)))
+            win = self.module.TapeBrowserWindow(self.app)
+            self.addCleanup(win.destroy)
+            win.open_images = [self.module.OpenImageState(open_tape_image(str(p)))
+                               for p in (base, donor)]
+            win._rebuild_image_rows()
+            win.image_list.select_row(win.image_list.get_row_at_index(0))
+            win.catalog_button.set_active(True)
+            win.present()
+            self.assertTrue(win.lookup_action("ibm-builder").get_enabled())
+            win.lookup_action("ibm-builder").activate(None)
+            dialog = win._builder_dialog
+            self.assertIsNotNone(dialog)
+            def descendants(widget):
+                yield widget
+                child = widget.get_first_child()
+                while child is not None:
+                    yield from descendants(child)
+                    child = child.get_next_sibling()
+            picker = next(w for w in descendants(dialog) if isinstance(w, self.Gtk.DropDown))
+            picker.set_selected(1)
+            # Use real preflight synchronously for deterministic GTK test.
+            win._run_ibm_operation = lambda message, work, complete: complete(work())
+            dialog.response(self.Gtk.ResponseType.ACCEPT)
+            self.assertIsNotNone(win._builder_preview_dialog)
+            win._builder_preview_dialog.response(self.Gtk.ResponseType.CANCEL)
+            self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), ["base.tap", "donor.tap"])
+
 
 if __name__ == "__main__":
     unittest.main()

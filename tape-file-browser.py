@@ -30,6 +30,7 @@ from tape_formats import (
     verify_logical_tapes,
 )
 from tape_text import format_ebcdic, ebcdic_text, size_summary
+from tape_builder import plan_tape, build_tape
 from tape_payload import PayloadStream, prepare_viewer_copy, viewer_argv, search_bytes
 
 APP_ID = "com.peclark.TapeFileBrowser"
@@ -689,6 +690,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             ("ibm-extract", "Extract File…", self.on_ibm_extract),
             ("ibm-compare", "Compare With…", self.on_ibm_compare),
             ("ibm-donors", "Find Donors", self.on_ibm_donors),
+            ("ibm-builder", "Build Tape from This Image…", self.on_ibm_builder),
         )
         for name, label, handler in self._file_action_specs:
             action = Gio.SimpleAction.new(name, None)
@@ -1066,6 +1068,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                 other is not state and any(f.data_index is not None for f in other.catalog.files)
                 for other in self.open_images),
             "ibm-donors": ready and len(self.open_images) > 1,
+            "ibm-builder": single and state.image.format_name == "SIMH" and len(self.open_images) > 1,
         }
         for name, enabled in rules.items():
             self.lookup_action(name).set_enabled(bool(enabled))
@@ -1592,6 +1595,124 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         else:
             lines.append("\nUse Compare With to select a candidate explicitly.")
         self._set_view_text("\n".join(lines), f"Donor candidates — {item.name}")
+
+    def on_ibm_builder(self, _action, _parameter):
+        state = self._selected_ibm_state()
+        if not state or self._selected_ibm() is None or state.image.format_name != "SIMH":
+            return
+        dialog = Gtk.Dialog(title="Tape Builder — choose replacements", transient_for=self, modal=True)
+        dialog.set_default_size(900, 550)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        preview_button = dialog.add_button("Preview plan", Gtk.ResponseType.ACCEPT)
+        preview_button.set_sensitive(False)
+        content = dialog.get_content_area()
+        content.set_spacing(8)
+        for edge in ("top", "bottom", "start", "end"):
+            getattr(content, f"set_margin_{edge}")(12)
+        content.append(Gtk.Label(label="Base: " + state.image.path, wrap=True, xalign=0))
+        content.append(Gtk.Label(label="Keep every base entry except explicit replacements. "
+                                      "Only same-name files from other open images are listed. "
+                                      "Preflight checks label structure and capture flags, not saved-object compatibility.",
+                                      wrap=True, xalign=0))
+        scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True)
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        scroll.set_child(rows)
+        content.append(scroll)
+        selections = []
+
+        def changed(*_):
+            preview_button.set_sensitive(any(0 < picker.get_selected() <= len(matches)
+                                              for _, picker, matches in selections))
+
+        for item in state.catalog.files:
+            matches = [(other.image.path, candidate) for other in self.open_images
+                       if other is not state for candidate in other.catalog.files
+                       if candidate.name == item.name]
+            if not matches:
+                continue
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            row.append(Gtk.Label(label=item.summary(), xalign=0, wrap=True))
+            picker = Gtk.DropDown.new_from_strings(["Keep base file"] + [
+                f"{os.path.basename(path)} — {candidate.summary()}" for path, candidate in matches])
+            picker.set_enable_search(True)
+            picker.set_tooltip_text("\n".join(path for path, _ in matches))
+            row.append(picker)
+            rows.append(row)
+            selections.append((item.ordinal, picker, matches))
+            picker.connect("notify::selected", changed)
+        if not selections:
+            rows.append(Gtk.Label(label="No exact-name donor entries in other open images.", xalign=0))
+        self._builder_dialog = dialog
+
+        def respond(dlg, response):
+            requests = []
+            if response == Gtk.ResponseType.ACCEPT:
+                for ordinal, picker, matches in selections:
+                    index = picker.get_selected()
+                    if 0 < index <= len(matches):
+                        path, donor = matches[index - 1]
+                        requests.append((ordinal, path, donor.ordinal))
+            self._builder_dialog = None
+            dlg.destroy()
+            if requests:
+                self._run_ibm_operation("Checking tape builder sources…",
+                    lambda: plan_tape(state.image.path, requests), self._preview_tape_builder)
+
+        dialog.connect("response", respond)
+        dialog.present()
+
+    def _preview_tape_builder(self, plan):
+        dialog = Gtk.Dialog(title="Tape Builder — review plan", transient_for=self, modal=True)
+        dialog.set_default_size(900, 600)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Save verified derivative…", Gtk.ResponseType.ACCEPT)
+        content = dialog.get_content_area()
+        content.set_spacing(8)
+        for edge in ("top", "bottom", "start", "end"):
+            getattr(content, f"set_margin_{edge}")(12)
+        content.append(Gtk.Label(label=plan["warning"], xalign=0, wrap=True))
+        content.append(Gtk.Label(label=f"{len(plan['replacements'])} replacement(s). "
+                                      "All other observed records, flags, and tape marks are retained. "
+                                      "Original images are never overwritten.", xalign=0, wrap=True))
+        scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True)
+        text = self._make_text_view(json.dumps(plan, indent=2))
+        scroll.set_child(text)
+        content.append(scroll)
+        self._builder_preview_dialog = dialog
+
+        def respond(dlg, response):
+            self._builder_preview_dialog = None
+            dlg.destroy()
+            if response != Gtk.ResponseType.ACCEPT:
+                return
+            chooser = Gtk.FileChooserNative.new("Save new experimental tape", self,
+                Gtk.FileChooserAction.SAVE, "Build", "Cancel")
+            chooser.set_current_name(Path(plan["base"]["path"]).stem + "-derivative.tap")
+            self._builder_save_dialog = chooser
+
+            def save(native, choice):
+                file = native.get_file() if choice == Gtk.ResponseType.ACCEPT else None
+                path = file.get_path() if file else None
+                self._builder_save_dialog = None
+                native.destroy()
+                if not path:
+                    return
+                if Path(path).suffix.lower() != ".tap":
+                    path += ".tap"
+                self._run_ibm_operation("Building and verifying new tape…",
+                    lambda: build_tape(plan, path), self._tape_builder_result)
+
+            chooser.connect("response", save)
+            chooser.show()
+
+        dialog.connect("response", respond)
+        dialog.present()
+
+    def _tape_builder_result(self, report):
+        self._set_view_text(json.dumps(report, indent=2), "Verified tape builder report")
+        path = report["output"]["path"]
+        self._show_info("Verified derivative created",
+                        f"{path}\nProvenance: {path}.json\n\n" + report["warning"])
 
     def on_ibm_compare(self, _action, _parameter):
         state, item = self._selected_ibm_state(), self._selected_ibm()

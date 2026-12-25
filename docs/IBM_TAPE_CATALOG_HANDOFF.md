@@ -246,3 +246,24 @@ popover removal, and a selected-source identity check against stale menus.
 Both map and table invoke the same implementation. The precise original GTK
 failure is not proven. GTK regression exercises menu button dispatch and
 selection safety; desktop retest remains necessary.
+
+## Experimental Tape Builder — 2026-12-25
+
+Successor `feature/ibm-tape-builder` on context-action repair PR #57.
+The user confirmed the inspector/external Sublime and tape map; context fix
+passes GTK CI after correcting the stale-menu test's initial inspector state.
+Builder chooses a single base SIMH volume and explicit same-name donor
+catalog entries from open images. Multiple replacements are previewed together,
+then written on separate Save confirmation. CLI plan-tape and build-tape
+provide the same core. Original SHA-256, exact donor identity and replacement
+descriptions are revalidated; writer modifies only selected data and EOF1
+count, independently reparses and checks all logical records/flags/marks,
+and emits a no-clobber derivative plus provenance. Unmodified record contents
+are preserved, not nonsemantic SIMH odd-byte padding. No public or private
+source image contents included in this work. Synthetic tests exercise
+section-2 localized replacements, wrong names, EOV, potential continuation,
+flagged donor, gaps, malformed counts, no-clobber, changed source and plan.
+Saved-object integrity and cross-release compatibility remain unknown.
+Next: user test on known donor files in a disposable Solstice VM, followed by
+multi-volume plan support and structured source/Office decoders; don't promote
+an experimental derivative to archival evidence. No merge.
