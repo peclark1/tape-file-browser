@@ -6,6 +6,9 @@ import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from functools import cached_property
+
+from ibm_tape import browse_catalog
 
 import gi
 
@@ -31,6 +34,10 @@ class OpenImageState:
     file_index: int = 0
     record_index: int = 0
     compare_selected: bool = False
+
+    @cached_property
+    def catalog(self):
+        return browse_catalog(self.image)
 
 
 class TapeBrowserWindow(Gtk.ApplicationWindow):
@@ -81,6 +88,12 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.compare_button.set_sensitive(False)
         self.compare_button.connect("clicked", self.on_compare_clicked)
         header.pack_start(self.compare_button)
+
+        self.catalog_button = Gtk.Button(label="IBM Files")
+        self.catalog_button.set_tooltip_text("Show IBM labeled file catalog and raw section numbers")
+        self.catalog_button.set_sensitive(False)
+        self.catalog_button.connect("clicked", self.on_catalog_clicked)
+        header.pack_start(self.catalog_button)
 
         self.spinner = Gtk.Spinner()
         header.pack_end(self.spinner)
@@ -144,7 +157,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         file_box.set_margin_start(4)
         file_box.set_margin_end(4)
 
-        file_heading = Gtk.Label(label="Tape files", xalign=0)
+        file_heading = Gtk.Label(label="Tape sections", xalign=0)
         file_heading.add_css_class("heading")
         file_box.append(file_heading)
 
@@ -561,6 +574,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         del self.open_images[closing_index]
         self.active_image_index = None
         self.tap = None
+        self.catalog_button.set_sensitive(False)
 
         self._rebuild_image_rows()
         self._clear_navigation_models()
@@ -586,6 +600,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         if row is None:
             self.active_image_index = None
             self.tap = None
+            self.catalog_button.set_sensitive(False)
             self.close_button.set_sensitive(False)
             self.convert_button.set_sensitive(False)
             return
@@ -597,6 +612,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.active_image_index = index
         state = self.open_images[index]
         self.tap = state.image
+        self.catalog_button.set_sensitive(True)
         image = state.image
 
         self.close_button.set_sensitive(True)
@@ -609,8 +625,10 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             error_text = f"  •  {tape_file.errors} error" if tape_file.errors else ""
             if tape_file.errors != 1 and tape_file.errors:
                 error_text += "s"
+            description = state.catalog.section_description(tape_file.number)
+            prefix = f"  {description}" if description else ""
             summaries.append(
-                f"File {tape_file.number}  •  {len(tape_file.records):,} records"
+                f"File {tape_file.number}{prefix}  •  {len(tape_file.records):,} records"
                 f"  •  {tape_file.total_bytes:,} bytes{error_text}"
             )
         self.file_strings.splice(0, self.file_strings.get_n_items(), summaries)
@@ -626,6 +644,11 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                 "Record view",
             )
 
+    def on_catalog_clicked(self, _button):
+        state = self._active_state()
+        if state is not None:
+            self._set_view_text("\n".join(state.catalog.lines()), "IBM file catalog")
+
     def on_file_selected(self, selection, _pspec):
         state = self._active_state()
         if not state or not self.tap:
@@ -640,7 +663,8 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             state.record_index = 0
 
         tape_file = self.tap.files[index]
-        self.record_heading.set_text(f"Records — File {tape_file.number}")
+        description = state.catalog.section_description(tape_file.number)
+        self.record_heading.set_text(f"Records — File {tape_file.number} {description}")
 
         summaries = []
         for record in tape_file.records:

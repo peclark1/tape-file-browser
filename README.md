@@ -176,6 +176,30 @@ tape-tool compare original.tap copy1.aws copy2.tap
 
 The first image is the reference. A successful comparison verifies logical file/tape-mark structure, every record length, and every record payload for each additional image.
 
+## IBM labeled tape catalog (experimental)
+
+The tape browser recognizes standalone 80-byte CP037 VOL1/HDR1/HDR2 and
+EOF/EOV label sections and associates them with the underlying raw data records.
+The GTK **IBM Files** button and TUI **i** command display the catalog; the
+raw tape sections are annotated with IBM file names and header/data/trailer roles.
+Existing raw file and record numbering is unchanged.
+
+```bash
+tape-tool catalog IMAGE.tap
+tape-tool catalog IMAGE.tap --json
+tape-tool compare-ibm A.tap B.tap --left-entry 1 --right-entry 2
+tape-tool extract-ibm SOURCE.tap NEW.tap --entry 1 > extraction.json
+```
+
+Entry numbers are catalog ordinals, not IBM SEQNBR. Extraction is conservative:
+a complete, unflagged section 1 ending in EOF, with one valid volume label and
+no SIMH gaps. The derivative preserves original file sequence/label bytes and
+data records, adds terminal marks/EOM and reports verification in JSON. It does
+not promise that a particular OS/400 restore command will accept the resulting
+tape. Use a disposable system for restore testing; original images remain
+read-only. See [IBM tape catalog implementation and handoff](docs/IBM_TAPE_CATALOG_HANDOFF.md)
+for verified behavior, limitations and the multi-source Tape Builder roadmap.
+
 ## Experimental CISC AS/400 DASD explorer
 
 The repository includes an experimental, read-only explorer for raw CISC AS/400 DASD images with 520-byte sectors. The storage-header/recovery model and the higher-level object/context/database reconstruction have been independently exercised against both the surviving B10/0671S15 image and a separate one-disk V2R3 image.
