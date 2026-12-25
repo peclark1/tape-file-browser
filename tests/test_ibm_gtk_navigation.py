@@ -69,6 +69,37 @@ class GTKNavigationTests(unittest.TestCase):
             self.assertTrue(all(b.get_size_request()[0] >= 28 for b in win._map_buttons))
             win._map_buttons[0].emit("clicked")
             self.assertEqual(win.ibm_selection.get_selected(),0)
+            # Exercise a secondary-click entry point and activate actual menu
+            # buttons, not just direct calls to their handlers.
+            class Gesture:
+                def set_state(self, state):
+                    pass
+            win._on_map_context(Gesture(), 1, 0, 0, 0,
+                                win._map_segments[1], win._map_buttons[1])
+            self.assertEqual(win.ibm_selection.get_selected(), 1)
+            popover = win._context_popover
+            buttons = []
+            button = popover.get_child().get_first_child()
+            while button is not None:
+                buttons.append(button)
+                button = button.get_next_sibling()
+            for button, (name, _label, _handler) in zip(buttons, win._file_action_specs):
+                self.assertEqual(button.get_sensitive(), win.lookup_action(name).get_enabled())
+            buttons[1].emit("clicked")
+            self.assertTrue(win.record_box.get_visible())
+            self.assertIn("NEXT", win.record_title.get_text())
+            win._popup_file_menu(win._map_buttons[1])
+            win._context_popover.get_child().get_first_child().emit("clicked")
+            self.assertIn("properties", win.record_title.get_text())
+            # A stale popup must not perform a file action on another row.
+            win.inspector_button.set_active(False)
+            win._popup_file_menu(win._map_buttons[1])
+            stale = win._context_popover.get_child().get_first_child().get_next_sibling()
+            win.ibm_selection.set_selected(0)
+            stale.emit("clicked")
+            self.assertFalse(win.record_box.get_visible())
+            for _ in range(20):
+                self.GLib.MainContext.default().iteration(False)
             win.on_ibm_activated(None,1)
             self.assertTrue(win.record_box.get_visible())
             self.assertEqual(win.record_strings.get_n_items(),6)
