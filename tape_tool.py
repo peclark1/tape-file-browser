@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from functools import cached_property
 
+from tape_builder import plan_tape, build_tape
+
 from ibm_tape import browse_catalog, catalog_ibm, catalog_volume_set, compare_ibm_files, extract_ibm_file
 
 from tape_formats import (
@@ -943,6 +945,24 @@ def cmd_browse(args):
     return 0
 
 
+def cmd_plan_tape(args):
+    try:
+        replacements = [(int(a), b, int(c)) for a, b, c in args.replace]
+    except ValueError as exc:
+        raise ValueError("Replacement entries must be catalog ordinals") from exc
+    plan = plan_tape(args.base, replacements)
+    print(json.dumps(plan, indent=2))
+    return 0
+
+
+def cmd_build_tape(args):
+    with open(args.plan, encoding="utf-8") as handle:
+        plan = json.load(handle)
+    result = build_tape(plan, args.output)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="tape-tool",
@@ -988,6 +1008,17 @@ def build_parser():
     compare_ibm.add_argument("--left-entry", type=int, required=True)
     compare_ibm.add_argument("--right-entry", type=int, required=True)
     compare_ibm.set_defaults(func=cmd_compare_ibm)
+
+    plan = subparsers.add_parser("plan-tape", help="preview explicit IBM file replacements (read-only JSON)")
+    plan.add_argument("base")
+    plan.add_argument("--replace", nargs=3, action="append", required=True,
+                      metavar=("BASE_ENTRY", "DONOR_IMAGE", "DONOR_ENTRY"))
+    plan.set_defaults(func=cmd_plan_tape)
+
+    builder = subparsers.add_parser("build-tape", help="build and verify a new SIMH derivative from a reviewed plan")
+    builder.add_argument("plan")
+    builder.add_argument("output")
+    builder.set_defaults(func=cmd_build_tape)
 
     records = subparsers.add_parser("records", help="list records in a tape file")
     records.add_argument("image")
