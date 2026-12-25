@@ -324,3 +324,11 @@ and GTK configured-library/auto-open workflow. No actual archival images or
 private content committed. Next guided repair wizard: user-defined suspect
 files, aggregated evidence per base slot and plan selections, then licensed
 program grouping and combined construction with installation-control research.
+
+PR #60: both unit and GTK/Xvfb jobs passed. Read-only local diagnostic
+indexed two available historical images (117 + 46 entries), reused both
+unchanged catalogs on the second pass, and compared same-name
+QSS1.L2924.A02: 2/51 readable target positions matched, 49 differed,
+unequal counts with matching HDR2; correctly review-only. Temporary
+image copies and cache removed after the test. User desktop configuration
+and large-collection behavior remain to be tested.
