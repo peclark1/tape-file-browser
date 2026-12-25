@@ -8,6 +8,7 @@ DASD_TOOL_PATH="${HOME}/.local/bin/as400-dasd"
 FORMAT_MODULE_PATH="${HOME}/.local/bin/tape_formats.py"
 TEXT_MODULE_PATH="${HOME}/.local/bin/tape_text.py"
 IBM_MODULE_PATH="${HOME}/.local/bin/ibm_tape.py"
+PAYLOAD_MODULE_PATH="${HOME}/.local/bin/tape_payload.py"
 DASD_MODULE_PATH="${HOME}/.local/bin/as400_dasd.py"
 GUIDED_MODULE_PATH="${HOME}/.local/bin/as400_5250.py"
 CMD_MODULE_PATH="${HOME}/.local/bin/as400_cmd.py"
@@ -50,6 +51,7 @@ rm -f \
     "${FORMAT_MODULE_PATH}" \
     "${TEXT_MODULE_PATH}" \
     "${IBM_MODULE_PATH}" \
+    "${PAYLOAD_MODULE_PATH}" \
     "${DASD_MODULE_PATH}" \
     "${GUIDED_MODULE_PATH}" \
     "${CMD_MODULE_PATH}" \

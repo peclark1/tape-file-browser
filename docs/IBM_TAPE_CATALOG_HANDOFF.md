@@ -209,3 +209,29 @@ smoke test covers checked-source routing and grouped record selection;
 local environment lacks GTK4/display, CI provides the graphical test.
 Next: portable read-only file inspector, safe external viewer exports,
 and plan-based builder. Do not publish private research or tape content.
+
+
+## Read-only file inspector and external viewers — 2026-12-25
+
+Successor `feature/ibm-file-inspector` on PR #55 (unit and GTK tests passed).
+Name/label signatures only; no private Solstice source or research copied.
+Payload stream maps observed bytes to exact image/section/record, supports
+bounded paged reads and cross-record/validated-volume search, retains flags,
+and rejects source stat changes. File actions expose hex+CP037, CP037 text,
+ASCII, jump and search. External viewer action produces a separate 0700
+temporary directory with observed binary or rendered CP037 text and SHA-256
+provenance JSON. System default/Sublime/terminal hexedit/custom argv launch
+without a shell or access to original tape paths as command arguments.
+Last custom command persisted in XDG configuration. User cleans up the
+temporary copy; no automatic import or shared private data. No source
+member or Office decoder yet.
+
+Validation: 35 headless tests passed; GTK smoke skipped locally, dedicated
+CI job tests viewer dialog creation. Historical SAV88 validation: combined
+53 rows, spanning 1,315 records / 32,317,440 bytes, read across volume
+boundary and binary temporary copy verified. IMD1 on QFILEIML and L/D +
+save-directory signatures on QSYS and QDOC independently observed.
+Tests cover bounds, short inputs, exact payload, cross-boundary search,
+source modifications and working-copy isolation, and safe argv.
+Next: plan-based Tape Builder with explicit source identity/preflight,
+then independent structured decoders prioritized for source and Office.
