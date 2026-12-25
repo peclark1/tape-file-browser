@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from functools import cached_property
 
-from ibm_tape import browse_catalog, catalog_ibm, compare_ibm_files, extract_ibm_file
+from ibm_tape import browse_catalog, catalog_ibm, catalog_volume_set, compare_ibm_files, extract_ibm_file
 
 from tape_formats import (
     TapeImage,
@@ -77,6 +77,12 @@ def cmd_catalog(args):
         print(json.dumps(catalog.to_dict(), indent=2))
     else:
         print("\n".join(catalog.lines()))
+    return 0
+
+
+def cmd_volume_set(args):
+    report = catalog_volume_set([_open(path) for path in args.images])
+    print(json.dumps(report.to_dict(), indent=2) if args.json else "\n".join(report.lines()))
     return 0
 
 
@@ -964,6 +970,11 @@ def build_parser():
     catalog.add_argument("image")
     catalog.add_argument("--json", action="store_true", help="emit catalog JSON")
     catalog.set_defaults(func=cmd_catalog)
+
+    volumes = subparsers.add_parser("volume-set", help="catalog explicitly ordered IBM tape volumes (read-only)")
+    volumes.add_argument("images", nargs="+", help="images in original volume order")
+    volumes.add_argument("--json", action="store_true", help="emit volume-set JSON")
+    volumes.set_defaults(func=cmd_volume_set)
 
     extract = subparsers.add_parser("extract-ibm", help="extract complete IBM section to new SIMH derivative")
     extract.add_argument("image")

@@ -198,7 +198,16 @@ remain selectable and the map scrolls horizontally when needed. Unassigned
 sections remain visible and clicking one switches to Raw Sections. Colors
 distinguish structural completion, EOV continuation, warnings and
 unclassified data — none is a proof of restore success. Gaps and framing
-do not contribute to payload widths. Volume sets are not yet joined.
+do not contribute to payload widths. Volume sets are not yet joined in the GTK view.
+
+The read-only CLI `volume-set` accepts images in the explicitly supplied
+original volume order. It groups structurally validated EOV-to-next-header
+chains using boundary placement, label identity, sequence and consecutive
+section numbers, retaining all source image/section coordinates. An EOF
+section number greater than one does not by itself imply a split file. The
+report distinguishes a complete label chain from capture flags and unresolved
+boundaries; it does not write a merged image or prove save-stream integrity.
+Use `--json` for full original labels and per-part metadata.
 
 In IBM Files mode, single-click a file for properties, or use **File actions**
 (or the row context menu) to find same-name donor candidates in other open
@@ -210,6 +219,7 @@ structure nor a clean capture establishes OS/400 restore compatibility.
 ```bash
 tape-tool catalog IMAGE.tap
 tape-tool catalog IMAGE.tap --json
+tape-tool volume-set VOLUME1.tap VOLUME2.tap --json
 tape-tool compare-ibm A.tap B.tap --left-entry 1 --right-entry 2
 tape-tool extract-ibm SOURCE.tap NEW.tap --entry 1 > extraction.json
 ```

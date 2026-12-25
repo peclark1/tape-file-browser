@@ -594,3 +594,168 @@ def tape_map_widths(segments: list[TapeMapSegment], available: int, equal: bool,
     for i in range(budget - sum(widths)):
         widths[i % n] += 1
     return widths
+
+
+@dataclass(frozen=True)
+class VolumeFilePart:
+    """An IBM catalog entry in a user-ordered input image."""
+    volume_index: int
+    item: IBMFile
+
+
+@dataclass
+class VolumeFile:
+    parts: list[VolumeFilePart] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def status(self):
+        if self.warnings or any(p.item.issues or p.item.status == "incomplete"
+                                for p in self.parts):
+            return "unresolved structure"
+        if self.parts[-1].item.trailer_kind != "EOF1":
+            return "missing continuation"
+        return "complete chain" if len(self.parts) > 1 else "complete section"
+
+    @property
+    def capture_status(self):
+        return ("suspect" if any(p.item.capture_status == "suspect" for p in self.parts)
+                else "no flagged records")
+
+    def to_dict(self):
+        first = self.parts[0].item
+        return dict(name=first.name, sequence=first.sequence, status=self.status,
+                    capture_status=self.capture_status,
+                    records=sum(p.item.observed_records for p in self.parts),
+                    data_bytes=sum(p.item.data_bytes for p in self.parts),
+                    warnings=self.warnings, notes=self.notes,
+                    parts=[dict(input_volume=p.volume_index+1, **p.item.to_dict()) for p in self.parts])
+
+
+@dataclass
+class VolumeSetCatalog:
+    paths: list[str]
+    files: list[VolumeFile] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    def to_dict(self):
+        return dict(paths=self.paths, warnings=self.warnings,
+                    files=[f.to_dict() for f in self.files],
+                    caveat="Explicit input order; label-chain evidence is not saved-content or restore verification.")
+
+    def lines(self):
+        lines = [f"Ordered volume set: {len(self.paths)} images; {len(self.files)} file entries",
+                 "Label-chain evidence only; not saved-content or restore verification."]
+        lines += [f"  Volume {i}: {path}" for i, path in enumerate(self.paths, 1)]
+        lines.extend(f"Warning: {w}" for w in self.warnings)
+        for i, file in enumerate(self.files, 1):
+            d = file.to_dict()
+            parts = ", ".join(f"V{p.volume_index+1}/sec {p.item.section}" for p in file.parts)
+            lines.append(f"{i}: {d['name']} seq {d['sequence']} | {parts} | "
+                         f"{d['records']:,} records | {d['data_bytes']:,} B | "
+                         f"{d['status']} | {d['capture_status']}")
+            lines.extend(f"    Warning: {w}" for w in file.warnings)
+            lines.extend(f"    Note: {n}" for n in file.notes)
+        return lines
+
+
+def _volume_boundary_reason(left_image, left_catalog, right_image, right_catalog):
+    """Validate only adjacent boundary sections, with intact label evidence.
+
+    The section-number field changes at a new volume on the observed SAVSYS
+    media. HDR2 ancillary bytes can also differ across the boundary; compare
+    the recognized format/length fields and preserve every original label.
+    """
+    if not left_catalog.files or not right_catalog.files:
+        return "No recognized boundary file on one or both volumes"
+    left, right = left_catalog.files[-1], right_catalog.files[0]
+    if left.trailer_kind != "EOV1":
+        return "Left boundary does not end in EOV1"
+    if (left.status != "continuation" or right.status not in ("continuation", "complete section")
+            or left.label_errors or right.label_errors):
+        return "Boundary label structure is incomplete, inconsistent, or flagged"
+    for image, catalog in ((left_image, left_catalog), (right_image, right_catalog)):
+        if image.gaps:
+            return "Gap markers prevent conservative boundary validation"
+        if len(catalog.volumes) != 1 or catalog.volumes[0].error or not catalog.files[0].volume:
+            return "Each image must have exactly one unflagged, identified VOL1"
+        if catalog.volumes[0].raw_section > catalog.files[0].header_index:
+            return "Volume label does not precede first file"
+    if any(f.records for f in left_image.files[left.trailer_index+1:]):
+        return "Data follows the left boundary trailer"
+    # Allow only a separate exact VOL1 label ahead of the next HDR1, never
+    # skip unidentified nonempty raw sections or intervening empty tape marks.
+    preceding = right_image.files[:right.header_index]
+    if preceding and not (len(preceding) == 1 and right_catalog.volumes[0].raw_section == 0
+                          and len(preceding[0].records) == 1):
+        return "Unexpected sections precede the right boundary header"
+    if (left.name != right.name or left.sequence != right.sequence
+            or not left.volume_set or left.volume_set != right.volume_set
+            or left.section is None or right.section != left.section + 1):
+        return "Name, file sequence, volume set, or consecutive section identity differs"
+    lh, rh = _one(left.labels, "HDR1"), _one(right.labels, "HDR1")
+    if not lh or not rh or (lh.text[4:27], lh.text[31:54], lh.text[60:]) != (
+            rh.text[4:27], rh.text[31:54], rh.text[60:]):
+        return "HDR1 non-section identity/attributes differ"
+    if (not left.block_format or left.block_format.isspace() or left.block_length is None
+            or left.record_length is None):
+        return "HDR2 format/length fields are not recognized"
+    if ((left.block_format, left.block_length, left.record_length) !=
+            (right.block_format, right.block_length, right.record_length)):
+        return "HDR2 recognized block/record attributes differ"
+    return None
+
+
+def catalog_volume_set(images: list[TapeImage]) -> VolumeSetCatalog:
+    """Read-only explicit ordered set; merge only structurally matched EOV chains.
+
+    Never sort or guess which capture is a donor. Identical names elsewhere,
+    an EOF followed by another file, and section numbers alone do not join.
+    """
+    import os
+    if not images:
+        raise ValueError("At least one volume is required")
+    paths = [image.path for image in images]
+    if len({os.path.realpath(p) for p in paths}) != len(paths):
+        raise ValueError("A volume image was supplied more than once")
+    result = VolumeSetCatalog(paths)
+    catalogs = [catalog_ibm(image) for image in images]
+    previous_group = None
+    for v, (image, catalog) in enumerate(zip(images, catalogs)):
+        result.warnings.extend(f"Volume {v+1}: {w}" for w in catalog.warnings)
+        if catalog.unassigned_sections:
+            result.warnings.append(f"Volume {v+1}: {len(catalog.unassigned_sections)} unassigned raw sections remain outside the named catalog")
+        if not catalog.files:
+            result.warnings.append(f"Volume {v+1}: no recognized IBM files")
+            previous_group = None
+            continue
+        join = False
+        unresolved = None
+        if v and catalogs[v-1].files:
+            left = catalogs[v-1].files[-1]
+            if left.trailer_kind == "EOV1":
+                unresolved = _volume_boundary_reason(images[v-1], catalogs[v-1], image, catalog)
+                join = unresolved is None and previous_group is not None
+            elif left.volume_set != catalog.files[0].volume_set:
+                unresolved = "Volume set identifier differs across EOF boundary"
+            elif left.sequence is not None and catalog.files[0].sequence is not None and catalog.files[0].sequence != left.sequence + 1:
+                unresolved = "First sequence is not consecutive after the preceding EOF sequence"
+            if unresolved:
+                result.warnings.append(f"V{v} → V{v+1}: {unresolved}")
+        for index, item in enumerate(catalog.files):
+            part = VolumeFilePart(v, item)
+            if index == 0 and join:
+                lh2 = _one(previous_group.parts[-1].item.labels, "HDR2")
+                rh2 = _one(item.labels, "HDR2")
+                if lh2 and rh2 and lh2.text[15:] != rh2.text[15:]:
+                    previous_group.notes.append(f"V{v} → V{v+1}: ancillary HDR2 bytes differ; preserved, not interpreted")
+                previous_group.parts.append(part)
+            else:
+                previous_group = VolumeFile([part])
+                if index == 0 and unresolved:
+                    previous_group.warnings.append(f"Incoming boundary unresolved: {unresolved}")
+                elif index == 0 and (not v or not catalogs[v-1].files) and (item.section or 0) > 1:
+                    previous_group.warnings.append("Earlier volume context not supplied; beginning of file unconfirmed")
+                result.files.append(previous_group)
+    return result
