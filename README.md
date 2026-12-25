@@ -180,9 +180,20 @@ The first image is the reference. A successful comparison verifies logical file/
 
 The tape browser recognizes standalone 80-byte CP037 VOL1/HDR1/HDR2 and
 EOF/EOV label sections and associates them with the underlying raw data records.
-The GTK **IBM Files** button and TUI **i** command display the catalog; the
-raw tape sections are annotated with IBM file names and header/data/trailer roles.
-Existing raw file and record numbering is unchanged.
+The GTK **IBM Files** mode lists one row per recognized IBM labeled file
+section, with separate sequence, name, record count, bytes, capture and
+structure columns. Select a file to browse its header, data and trailer records
+in physical order; selecting a record shows its original raw coordinates and
+contents. **Raw Sections** switches back to the original navigation, including
+unassigned sections. Each open image remembers its selection in both modes.
+The TUI **i** command still displays the catalog report.
+
+In IBM Files mode, double-click a file for properties, or use **File actions**
+(or the row context menu) to find same-name donor candidates in other open
+images, compare explicitly selected files, or extract eligible files into a
+new SIMH image with an adjacent `.extraction.json` provenance report.
+Name matches do not establish content equivalence. Neither a complete
+structure nor a clean capture establishes OS/400 restore compatibility.
 
 ```bash
 tape-tool catalog IMAGE.tap
