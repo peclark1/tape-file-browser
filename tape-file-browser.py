@@ -681,7 +681,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
 
     def _make_file_menu(self):
         menu = Gio.Menu()
-        for name, label, handler in (
+        self._file_action_specs = (
             ("ibm-properties", "Properties", self.on_ibm_properties),
             ("ibm-records", "Browse Records", self.on_ibm_records),
             ("ibm-view", "View File Contents…", self.on_ibm_view),
@@ -689,7 +689,8 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             ("ibm-extract", "Extract File…", self.on_ibm_extract),
             ("ibm-compare", "Compare With…", self.on_ibm_compare),
             ("ibm-donors", "Find Donors", self.on_ibm_donors),
-        ):
+        )
+        for name, label, handler in self._file_action_specs:
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", handler)
             action.set_enabled(False)
@@ -737,9 +738,48 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self._popup_file_menu(label)
 
     def _popup_file_menu(self, anchor):
-        popover = Gtk.PopoverMenu.new_from_model(self.file_menu.get_menu_model())
+        row = self._selected_row()
+        if row is None:
+            return
+        key = self._row_key(row)
+        previous = getattr(self, "_context_popover", None)
+        if previous is not None:
+            previous.popdown()
+
+        # ColumnView cells and map buttons are transient widgets. Dispatch directly
+        # to the window actions instead of depending on their action-group ancestry.
+        popover = Gtk.Popover()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        popover.set_child(box)
         popover.set_parent(anchor)
-        popover.connect("closed", lambda widget: widget.unparent())
+        self._context_popover = popover
+
+        def activate(_button, name):
+            action = self.lookup_action(name)
+            selected = self._selected_row()
+            popover.popdown()
+            if selected is not None and self._row_key(selected) == key and action.get_enabled():
+                action.activate(None)
+
+        for name, label, _handler in self._file_action_specs:
+            button = Gtk.Button()
+            button.add_css_class("flat")
+            button.set_child(Gtk.Label(label=label, xalign=0))
+            button.set_sensitive(self.lookup_action(name).get_enabled())
+            button.connect("clicked", activate, name)
+            box.append(button)
+
+        def closed(widget):
+            # Let GTK finish dispatching the menu press before removing its surface.
+            def detach():
+                if self._context_popover is widget:
+                    self._context_popover = None
+                if widget.get_parent() is not None:
+                    widget.unparent()
+                return False
+            GLib.idle_add(detach)
+
+        popover.connect("closed", closed)
         popover.popup()
 
     @staticmethod

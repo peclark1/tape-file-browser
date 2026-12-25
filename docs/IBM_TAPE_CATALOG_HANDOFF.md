@@ -235,3 +235,14 @@ Tests cover bounds, short inputs, exact payload, cross-boundary search,
 source modifications and working-copy isolation, and safe argv.
 Next: plan-based Tape Builder with explicit source identity/preflight,
 then independent structured decoders prioritized for source and Office.
+
+## Context menu repair — 2026-12-25
+
+User confirmed File Actions, View File Contents, Sublime Open With, and tape
+map work on Ubuntu; secondary-click menu entries did not dispatch.
+Successor fix uses the same window action registry and enablement as File
+Actions, with explicit activation from native popover buttons, deferred
+popover removal, and a selected-source identity check against stale menus.
+Both map and table invoke the same implementation. The precise original GTK
+failure is not proven. GTK regression exercises menu button dispatch and
+selection safety; desktop retest remains necessary.
