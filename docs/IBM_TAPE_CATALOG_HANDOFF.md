@@ -361,3 +361,8 @@ No real historical derivative retained or published. No restore compatibility
 claim. Next user desktop validation and disposable Solstice test with a
 genuinely matching donor. Further work: multi-volume repair and licensed
 program group/aggregate construction workspace.
+
+PR #61: unit and GTK/Xvfb jobs passed, including guided target selection,
+manual suspect entry, weaker-donor consent, stage-three preview and back
+navigation. Real historical test was preview-only; GUI desktop and actual
+restore compatibility still require user testing.
