@@ -707,7 +707,7 @@ def _volume_boundary_reason(left_image, left_catalog, right_image, right_catalog
     return None
 
 
-def catalog_volume_set(images: list[TapeImage]) -> VolumeSetCatalog:
+def catalog_volume_set(images: list[TapeImage], catalogs=None) -> VolumeSetCatalog:
     """Read-only explicit ordered set; merge only structurally matched EOV chains.
 
     Never sort or guess which capture is a donor. Identical names elsewhere,
@@ -720,7 +720,10 @@ def catalog_volume_set(images: list[TapeImage]) -> VolumeSetCatalog:
     if len({os.path.realpath(p) for p in paths}) != len(paths):
         raise ValueError("A volume image was supplied more than once")
     result = VolumeSetCatalog(paths)
-    catalogs = [catalog_ibm(image) for image in images]
+    if catalogs is None:
+        catalogs = [catalog_ibm(image) for image in images]
+    if len(catalogs) != len(images):
+        raise ValueError("Each volume requires one catalog")
     previous_group = None
     for v, (image, catalog) in enumerate(zip(images, catalogs)):
         result.warnings.extend(f"Volume {v+1}: {w}" for w in catalog.warnings)
@@ -759,3 +762,25 @@ def catalog_volume_set(images: list[TapeImage]) -> VolumeSetCatalog:
                     previous_group.warnings.append("Earlier volume context not supplied; beginning of file unconfirmed")
                 result.files.append(previous_group)
     return result
+
+
+def combined_browser_files(images, catalogs, join=True):
+    """Build display rows, preserving independent files unless an EOV chain matches.
+
+    Single-image and unrelated rows retain their original per-section status;
+    volume-set warnings are returned separately, not invented as damage.
+    """
+    if not images:
+        return [], []
+    if len(images) > 1 and join:
+        report = catalog_volume_set(images, catalogs)
+        return report.files, report.warnings
+    return [VolumeFile([VolumeFilePart(i, item)]) for i, cat in enumerate(catalogs)
+            for item in cat.files], []
+
+
+def wrapped_map_rows(count: int, available: int, minimum=120, spacing=2):
+    """Consecutive index groups with a readable minimum width, no lost extents."""
+    per_row = max(1, (max(0, available) + spacing) // (minimum + spacing))
+    return [range(start, min(start + per_row, count))
+            for start in range(0, count, per_row)]

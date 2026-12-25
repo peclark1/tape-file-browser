@@ -104,5 +104,44 @@ class GTKNavigationTests(unittest.TestCase):
             self.assertEqual(win.file_strings.get_n_items(),1)
 
 
+    def test_checked_volumes_and_map_source_routing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root/n for n in ("v1.tap","v2.tap","other.tap")]
+            write(paths[0], labeled("SPAN",seq=8,end="EOV"))
+            write(paths[1], labeled("SPAN",seq=8,sec=2)+labeled("SECOND",seq=9,sec=2,volume=False))
+            write(paths[2], labeled("SECOND",seq=1))
+            win = self.module.TapeBrowserWindow(self.app)
+            self.addCleanup(win.destroy)
+            win.open_images = [self.module.OpenImageState(open_tape_image(str(p))) for p in paths]
+            win._rebuild_image_rows()
+            win.image_list.select_row(win.image_list.get_row_at_index(2))
+            win.catalog_button.set_active(True)
+            for i in (0,1):
+                win.image_list.get_row_at_index(i).get_child().get_first_child().set_active(True)
+            self.assertEqual(win.ibm_strings.get_n_items(),2)
+            self.assertEqual(len(win._map_segments),3)
+            self.assertEqual(win._map_sources,[0,1,1])
+            win._map_buttons[1].emit("clicked")
+            self.assertEqual(win.ibm_selection.get_selected(),0)
+            self.assertEqual(sum(b.has_css_class("tape-map-selected") for b in win._map_buttons),2)
+            self.assertFalse(win.lookup_action("ibm-extract").get_enabled())
+            win.on_ibm_records(None,None)
+            self.assertEqual(win.record_strings.get_n_items(),14)
+            win.record_selection.set_selected(10)
+            self.assertIn(str(paths[1]),win.text_buffer.get_text(win.text_buffer.get_start_iter(),win.text_buffer.get_end_iter(),True))
+            win._map_buttons[2].emit("clicked")
+            self.assertEqual(win._selected_ibm_state().image.path,str(paths[1]))
+            self.assertEqual(win._selected_ibm().name,"SECOND")
+            win.join_button.set_active(False)
+            self.assertEqual(win.ibm_strings.get_n_items(),3)
+            win._map_width=300
+            win._resize_tape_map()
+            self.assertTrue(all(b.get_parent() is not None for b in win._map_buttons))
+            win.raw_button.set_active(True)
+            self.assertEqual(win._active_state().image.path,str(paths[2]))
+            self.assertEqual(len(win._map_segments),3)
+
+
 if __name__ == "__main__":
     unittest.main()

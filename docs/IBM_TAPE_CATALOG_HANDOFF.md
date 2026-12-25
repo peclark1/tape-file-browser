@@ -187,3 +187,25 @@ No private image data or extracted labels committed.
 
 Remaining: volume-set selection/order and grouped browsing in GTK,
 then stacked comparison maps, Tape Builder and independent restore tests.
+
+
+## Combined GUI navigation — 2026-12-25
+
+Successor `feature/ibm-combined-browser` on PR #54 (CI passed). User
+confirmed map UI on their desktop. Checked images drive IBM Files mode;
+no checks falls back to highlighted image. Explicit visible list order and
+Join ordered volumes toggle feed the existing boundary validator; unrelated
+files are not merged. Source column identifies each physical input. Raw
+mode, close and convert retain highlighted-image semantics. Both portions
+of a joined file highlight together, with physical per-image maps and
+record-level source paths. Joined extraction/comparison remain disabled
+until verified multi-volume writer semantics exist. Auto wrap uses a
+readable minimum width, with vertical scrolling and bounded map height;
+equal-width and proportional one-line modes remain available.
+
+Headless test coverage: combined rows, unrelated images, disabled joining,
+wrapping geometry, existing catalog/extraction/volume tests. Expanded GTK
+smoke test covers checked-source routing and grouped record selection;
+local environment lacks GTK4/display, CI provides the graphical test.
+Next: portable read-only file inspector, safe external viewer exports,
+and plan-based builder. Do not publish private research or tape content.
