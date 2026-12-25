@@ -267,3 +267,13 @@ Saved-object integrity and cross-release compatibility remain unknown.
 Next: user test on known donor files in a disposable Solstice VM, followed by
 multi-volume plan support and structured source/Office decoders; don't promote
 an experimental derivative to archival evidence. No merge.
+
+PR #58: automated unit and GTK/Xvfb jobs passed. 40 headless test cases
+passed (graphical suite skipped locally; three GTK test cases exercised in
+CI). A temporary local diagnostic run against a historical second-volume
+capture demonstrated a section-2 EOF replacement with a count mismatch:
+138 tape marks and all 21 unrelated flagged records were retained and 3,947
+output logical records verified. The test donor was a diagnostic label
+derivative, NOT evidence of matching saved contents. Neither a new tape
+nor any captured data was retained or published. Desktop right-click and
+actual restore compatibility require user validation on disposable copies.
