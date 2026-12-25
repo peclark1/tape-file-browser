@@ -11,7 +11,8 @@ from functools import cached_property
 
 from ibm_tape import (browse_catalog, compare_ibm_files,
                       extraction_block_reason, extract_ibm_file_with_report, ibm_file_columns, ibm_file_details,
-                      ibm_record_refs, matching_ibm_files, tape_map_segments, tape_map_widths)
+                      ibm_record_refs, matching_ibm_files, tape_map_segments, tape_map_widths,
+                      combined_browser_files, wrapped_map_rows)
 
 import gi
 
@@ -67,6 +68,13 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self._compare_file_dialog = None
         self._map_segments = []
         self._map_buttons = []
+        self._map_sources = []
+        self._browse_states = []
+        self._ibm_rows = []
+        self._ibm_row_lookup = {}
+        self._combined_record_positions = {}
+        self._combined_selection = None
+        self._volume_warnings = []
         self._map_width = 0
         self._map_resize_pending = False
 
@@ -157,7 +165,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         image_box.append(image_scroll)
 
         compare_hint = Gtk.Label(
-            label="Check two or more images to compare", xalign=0
+            label="Check images to browse or compare", xalign=0
         )
         compare_hint.add_css_class("dim-label")
         image_box.append(compare_hint)
@@ -183,6 +191,12 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.file_heading.add_css_class("heading")
         self.file_heading.set_hexpand(True)
         file_header.append(self.file_heading)
+        self.join_button = Gtk.CheckButton(label="Join ordered volumes")
+        self.join_button.set_active(True)
+        self.join_button.set_visible(False)
+        self.join_button.set_tooltip_text("Validate continuations in the Images list order (top to bottom). Unrelated files remain separate.")
+        self.join_button.connect("toggled", lambda *_: self._populate_navigation())
+        file_header.append(self.join_button)
         self.inspector_button = Gtk.ToggleButton(label="Browse Records")
         self.inspector_button.set_visible(False)
         self.inspector_button.connect("toggled", self.on_inspector_toggled)
@@ -221,7 +235,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.ibm_view.set_show_row_separators(True)
         for i, (title, width) in enumerate((
             ("Seq", 52), ("File name", 155), ("Records", 80),
-            ("Bytes", 105), ("Capture", 145), ("Structure", 155), ("Sec", 52),
+            ("Bytes", 105), ("Capture", 145), ("Structure", 155), ("Sec", 70), ("Source", 155),
         )):
             column = Gtk.ColumnViewColumn.new(title, self._make_ibm_column_factory(i))
             column.set_fixed_width(width)
@@ -326,7 +340,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.map_heading.add_css_class("heading")
         self.map_heading.set_hexpand(True)
         heading.append(self.map_heading)
-        self.map_scale = Gtk.DropDown.new_from_strings(["By captured size", "Equal width"])
+        self.map_scale = Gtk.DropDown.new_from_strings(["Auto wrap", "Equal width", "By captured size"])
         self.map_scale.set_tooltip_text("Captured payload bytes, not physical tape distance. Tiny sections have a minimum width.")
         self.map_scale.connect("notify::selected", lambda *_: self._resize_tape_map())
         heading.append(self.map_scale)
@@ -347,9 +361,9 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.map_sizer.connect("resize", self._on_map_resize)
         overlay.set_child(self.map_sizer)
         self.map_scroll = Gtk.ScrolledWindow()
-        self.map_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+        self.map_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         self.map_scroll.set_propagate_natural_width(False)
-        self.map_strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.map_strip = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         self.map_strip.set_valign(Gtk.Align.START)
         self.map_scroll.set_child(self.map_strip)
         overlay.add_overlay(self.map_scroll)
@@ -401,61 +415,101 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
 
     def _resize_tape_map(self):
         self._map_resize_pending = False
-        widths = tape_map_widths(self._map_segments, self._map_width or 800,
-                                 self.map_scale.get_selected() == 1)
-        for button, width in zip(self._map_buttons, widths):
-            button.set_size_request(width, 48)
+        width = max(100, (self._map_width or 800) - 18)
+        # Reparent existing buttons, preserving click handlers and selection.
+        for button in self._map_buttons:
+            parent = button.get_parent()
+            if parent is not None:
+                parent.remove(button)
+        while self.map_strip.get_first_child() is not None:
+            self.map_strip.remove(self.map_strip.get_first_child())
+        mode = self.map_scale.get_selected()
+        count_rows = 0
+        for source in dict.fromkeys(self._map_sources):
+            indexes = [i for i, v in enumerate(self._map_sources) if v == source]
+            if len(set(self._map_sources)) > 1:
+                label = Gtk.Label(label=f"{self._source_name(source)} — BOT → end of image", xalign=0)
+                label.set_ellipsize(Pango.EllipsizeMode.END)
+                self.map_strip.append(label)
+            groups = wrapped_map_rows(len(indexes), width) if mode == 0 else [range(len(indexes))]
+            for group in groups:
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+                ids = [indexes[i] for i in group]
+                segs = [self._map_segments[i] for i in ids]
+                widths = tape_map_widths(segs, width, mode == 1 or (mode == 0 and len(groups)>1),
+                                         minimum=120 if mode == 0 else 28)
+                for i, w in zip(ids, widths):
+                    self._map_buttons[i].set_size_request(w, 48)
+                    row.append(self._map_buttons[i])
+                self.map_strip.append(row)
+                count_rows += 1
+        headers = len(set(self._map_sources)) if len(set(self._map_sources)) > 1 else 0
+        self.map_sizer.set_content_height(min(235, max(66, count_rows * 54 + headers * 23 + 8)))
         return False
+
+    def _source_name(self, source):
+        state = self._browse_states[source]
+        return f"{source+1}: {os.path.basename(state.image.path)}"
 
     def _clear_tape_map(self):
         self._map_segments = []
         self._map_buttons = []
+        self._map_sources = []
         while self.map_strip.get_first_child() is not None:
             self.map_strip.remove(self.map_strip.get_first_child())
+        self.map_sizer.set_content_height(66)
         self.map_heading.set_text("Tape map")
         self.map_detail.set_text("No tape image selected")
         self.map_detail.set_tooltip_text(None)
 
     def _rebuild_tape_map(self):
         self._clear_tape_map()
-        state = self._active_state()
-        if not state:
+        if not self._browse_states:
             return
-        self._map_segments = tape_map_segments(state.image, state.catalog, self._ibm_mode())
-        self.map_heading.set_text(f"Tape map — {len(self._map_segments):,} extents · "
-                                  f"{state.image.total_bytes:,} captured bytes")
-        for segment in self._map_segments:
-            button = Gtk.Button()
-            button.add_css_class("tape-map-segment")
-            button.add_css_class("tape-map-" + segment.status)
-            label = Gtk.Label(label=segment.name)
-            label.set_ellipsize(Pango.EllipsizeMode.END)
-            label.set_max_width_chars(1)
-            label.set_hexpand(True)
-            button.set_child(label)
-            button.set_tooltip_text(segment.tooltip)
-            button.connect("clicked", self._on_map_clicked, segment)
-            if segment.ibm_index is not None:
-                gesture = Gtk.GestureClick.new()
-                gesture.set_button(3)
-                gesture.connect("pressed", self._on_map_context, segment, button)
-                button.add_controller(gesture)
-            self.map_strip.append(button)
-            self._map_buttons.append(button)
+        for source, state in enumerate(self._browse_states):
+            for segment in tape_map_segments(state.image, state.catalog, self._ibm_mode()):
+                self._map_sources.append(source)
+                self._map_segments.append(segment)
+                button = Gtk.Button()
+                button.add_css_class("tape-map-segment")
+                button.add_css_class("tape-map-" + segment.status)
+                label = Gtk.Label(label=segment.name)
+                label.set_ellipsize(Pango.EllipsizeMode.END)
+                label.set_max_width_chars(1)
+                label.set_hexpand(True)
+                button.set_child(label)
+                button.set_tooltip_text(self._source_name(source) + "\n" + segment.tooltip)
+                button.connect("clicked", self._on_map_clicked, source, segment)
+                if segment.ibm_index is not None:
+                    gesture = Gtk.GestureClick.new()
+                    gesture.set_button(3)
+                    gesture.connect("pressed", self._on_map_context, source, segment, button)
+                    button.add_controller(gesture)
+                self._map_buttons.append(button)
+        total = sum(s.image.total_bytes for s in self._browse_states)
+        self.map_heading.set_text(f"Tape map — {len(self._map_segments):,} extents · {total:,} captured bytes")
         self._resize_tape_map()
         self._sync_map_selection()
 
-    def _on_map_context(self, gesture, _count, _x, _y, segment, button):
+    def _on_map_context(self, gesture, _count, _x, _y, source, segment, button):
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
-        self._on_map_clicked(button, segment)
+        self._on_map_clicked(button, source, segment)
         self._popup_file_menu(button)
 
-    def _on_map_clicked(self, _button, segment):
+    def _on_map_clicked(self, _button, source, segment):
+        if source >= len(self._browse_states):
+            return
+        state = self._browse_states[source]
         if self._ibm_mode() and segment.ibm_index is not None:
-            selection, view, index = self.ibm_selection, self.ibm_view, segment.ibm_index
+            index = self._ibm_row_lookup.get((source, segment.ibm_index))
+            if index is None:
+                return
+            selection, view = self.ibm_selection, self.ibm_view
         else:
-            # Unassigned extents remain navigable rather than disappearing.
             if self._ibm_mode():
+                # Raw mode deliberately targets the physical image, not the set.
+                index = next(i for i, s in enumerate(self.open_images) if s is state)
+                self.image_list.select_row(self.image_list.get_row_at_index(index))
                 self.raw_button.set_active(True)
             selection, view, index = self.file_selection, self.file_view, segment.sections[0]
         selection.set_selected(index)
@@ -467,43 +521,40 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self._sync_map_selection()
 
     def _sync_map_selection(self):
-        state = self._active_state()
-        if state is None:
-            return
         index = (self.ibm_selection if self._ibm_mode() else self.file_selection).get_selected()
-        selected = None
-        for segment, button in zip(self._map_segments, self._map_buttons):
-            active = (segment.ibm_index == index if self._ibm_mode() else index in segment.sections)
+        selected = []
+        for source, segment, button in zip(self._map_sources, self._map_segments, self._map_buttons):
+            active = (self._ibm_row_lookup.get((source, segment.ibm_index)) == index
+                      if self._ibm_mode() else index in segment.sections)
             if active:
                 button.add_css_class("tape-map-selected")
-                selected = segment
+                selected.append((source, segment))
             else:
                 button.remove_css_class("tape-map-selected")
-        detail = selected.tooltip.replace("\n", " · ") if selected else "Select an extent to inspect it"
-        if state.image.gaps:
-            detail += f" · {len(state.image.gaps)} gap markers (not drawn)"
+        detail = " | ".join(f"{self._source_name(v)}: {seg.tooltip.replace(chr(10), ' · ')}"
+                            for v, seg in selected) if selected else "Select an extent to inspect it"
+        gaps = sum(len(state.image.gaps) for state in self._browse_states)
+        if gaps:
+            detail += f" · {gaps} gap markers (not drawn)"
         self.map_detail.set_text(detail)
         self.map_detail.set_tooltip_text(detail)
         if selected:
-            GLib.idle_add(self._reveal_map_selection, selected)
+            GLib.idle_add(self._reveal_map_selection)
 
-    def _reveal_map_selection(self, selected):
-        # Ignore stale queued selections after switching mode or image.
-        if selected not in self._map_segments:
-            return False
-        pos = self._map_segments.index(selected)
-        if not self._map_buttons[pos].has_css_class("tape-map-selected"):
-            return False
-        adjustment = self.map_scroll.get_hadjustment()
-        widths = tape_map_widths(self._map_segments, self._map_width or 800,
-                                 self.map_scale.get_selected() == 1)
-        start = sum(widths[:pos]) + 2 * pos
-        end = start + widths[pos]
-        value, page = adjustment.get_value(), adjustment.get_page_size()
-        if start < value:
-            adjustment.set_value(start)
-        elif end > value + page:
-            adjustment.set_value(min(start, end - page))
+    def _reveal_map_selection(self):
+        for button in self._map_buttons:
+            if not button.has_css_class("tape-map-selected") or not button.get_mapped():
+                continue
+            ok, bounds = button.compute_bounds(self.map_strip)
+            if ok:
+                for adjustment, start, size in ((self.map_scroll.get_hadjustment(), bounds.get_x(), bounds.get_width()),
+                                                (self.map_scroll.get_vadjustment(), bounds.get_y(), bounds.get_height())):
+                    value, page = adjustment.get_value(), adjustment.get_page_size()
+                    if start < value:
+                        adjustment.set_value(start)
+                    elif start + size > value + page:
+                        adjustment.set_value(min(start, start + size - page))
+            break
         return False
 
     @staticmethod
@@ -742,7 +793,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
 
             check = Gtk.CheckButton()
             check.set_active(state.compare_selected)
-            check.set_tooltip_text("Include this image in Compare")
+            check.set_tooltip_text("Include in IBM Files view and Compare")
             check.connect("toggled", self.on_image_compare_toggled, index)
             box.append(check)
 
@@ -775,6 +826,8 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             return
         self.open_images[index].compare_selected = check.get_active()
         self._update_compare_button()
+        if self._ibm_mode():
+            self._populate_navigation()
 
     def on_open_clicked(self, _button):
         dialog = Gtk.FileChooserNative.new(
@@ -936,24 +989,30 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
     def _ibm_mode(self):
         return self.catalog_button.get_active()
 
-    def _selected_ibm(self):
-        state = self._active_state()
-        if not state or not self._ibm_mode():
-            return None
+    def _selected_row(self):
         index = self.ibm_selection.get_selected()
-        if index == Gtk.INVALID_LIST_POSITION or index >= len(state.catalog.files):
-            return None
-        return state.catalog.files[index]
+        return self._ibm_rows[index] if self._ibm_mode() and index < len(self._ibm_rows) else None
+
+    def _selected_ibm(self):
+        row = self._selected_row()
+        return row.parts[0].item if row and len(row.parts) == 1 else None
+
+    def _selected_ibm_state(self):
+        row = self._selected_row()
+        return self._browse_states[row.parts[0].volume_index] if row else None
+
+    def _row_key(self, row):
+        return tuple((self._browse_states[p.volume_index].image.path, p.item.ordinal) for p in row.parts)
 
     def _update_ibm_actions(self):
-        item = self._selected_ibm()
-        state = self._active_state()
-        ready = item is not None and not self._ibm_operation
+        row, item, state = self._selected_row(), self._selected_ibm(), self._selected_ibm_state()
+        ready = row is not None and not self._ibm_operation
+        single = ready and item is not None
         rules = {
             "ibm-properties": ready,
             "ibm-records": ready,
-            "ibm-extract": ready and not extraction_block_reason(state.image, state.catalog, item),
-            "ibm-compare": ready and item.data_index is not None and any(
+            "ibm-extract": single and not extraction_block_reason(state.image, state.catalog, item),
+            "ibm-compare": single and item.data_index is not None and any(
                 other is not state and any(f.data_index is not None for f in other.catalog.files)
                 for other in self.open_images),
             "ibm-donors": ready and len(self.open_images) > 1,
@@ -971,6 +1030,9 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             for model in (self.file_strings, self.ibm_strings, self.record_strings):
                 model.splice(0, model.get_n_items(), [])
             self._record_rows = []
+            self._browse_states = []
+            self._ibm_rows = []
+            self._ibm_row_lookup = {}
             self.record_heading.set_text("Records")
             self._clear_tape_map()
         finally:
@@ -989,25 +1051,53 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.inspector_button.set_visible(ibm)
         self.record_box.set_visible(not ibm or self.inspector_button.get_active())
         self.file_heading.set_text("IBM files" if ibm else "Tape sections")
+        self.join_button.set_visible(False)
         if state is None:
             self._update_ibm_actions()
             return
 
-        image = state.image
+        checked = [s for s in self.open_images if s.compare_selected]
+        self._browse_states = (checked or [state]) if ibm else [state]
+        self.join_button.set_visible(ibm and len(self._browse_states) > 1)
+        image = self._browse_states[0].image
         self.status.set_text(self._image_status_text(image))
         self.status.set_tooltip_text(image.path)
         self._rebuilding_navigation = True
         try:
             if ibm:
-                files = state.catalog.files
-                self.file_heading.set_text(f"IBM files ({len(files):,})")
-                self.ibm_strings.splice(0, 0, ["\t".join(ibm_file_columns(f)) for f in files])
-                if files:
-                    if state.ibm_index is None:
-                        match = state.catalog.section_map.get(state.file_index)
-                        state.ibm_index = match[0].ordinal - 1 if match else 0
-                    state.ibm_index = min(state.ibm_index, len(files)-1)
-                    self.ibm_selection.set_selected(state.ibm_index)
+                states = self._browse_states
+                self._ibm_rows, self._volume_warnings = combined_browser_files(
+                    [s.image for s in states], [s.catalog for s in states], self.join_button.get_active())
+                multi = len(states) > 1
+                self.file_heading.set_text(f"IBM files ({len(self._ibm_rows):,})" +
+                                           (f" — {len(states)} images" if multi else ""))
+                if multi:
+                    self.status.set_text(f"{len(states)} checked images · {len(self._ibm_rows)} file entries · "
+                                         f"{sum(s.image.total_records for s in states):,} captured records · order: Images list")
+                    self.status.set_tooltip_text("\n".join(s.image.path for s in states))
+                values = []
+                for i, row in enumerate(self._ibm_rows):
+                    for p in row.parts:
+                        self._ibm_row_lookup[(p.volume_index, p.item.ordinal-1)] = i
+                    item = row.parts[0].item
+                    cols = list(ibm_file_columns(item))
+                    if len(row.parts) > 1:
+                        cols[2:7] = [f"{sum(p.item.observed_records for p in row.parts):,}",
+                                     f"{sum(p.item.data_bytes for p in row.parts):,}",
+                                     row.capture_status, row.status, "–".join(str(p.item.section) for p in row.parts)]
+                    sources = " / ".join(self._source_name(p.volume_index) for p in row.parts)
+                    values.append("\t".join(cols + [sources]))
+                self.ibm_strings.splice(0, 0, values)
+                if self._ibm_rows:
+                    first = states[0]
+                    if first.ibm_index is None:
+                        match = first.catalog.section_map.get(first.file_index)
+                        first.ibm_index = match[0].ordinal - 1 if match else 0
+                    select = self._ibm_row_lookup.get((0, first.ibm_index), 0)
+                    if multi and self._combined_selection:
+                        select = next((i for i,r in enumerate(self._ibm_rows)
+                                       if self._row_key(r) == self._combined_selection), select)
+                    self.ibm_selection.set_selected(select)
             else:
                 self.file_heading.set_text(f"Tape sections ({len(image.files):,})")
                 summaries = []
@@ -1026,10 +1116,10 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             self._rebuilding_navigation = False
 
         if ibm:
-            if state.catalog.files:
-                self._show_ibm_file(state, restore=True)
+            if self._ibm_rows:
+                self._show_ibm_file(restore=True)
             else:
-                self._set_view_text("\n".join(state.catalog.lines()), "IBM files — no recognized labels")
+                self._set_view_text("\n".join(line for s in self._browse_states for line in s.catalog.lines()), "IBM files — no recognized labels")
         elif image.files:
             self._show_raw_file(state, restore=True)
         else:
@@ -1077,7 +1167,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             f"Record sizes: {size_summary(tape_file.sizes)}\n\n"
             "Select a record above to display its EBCDIC contents.",
             f"Record view — File {tape_file.number}")
-        rows = [(tape_file.number, record, "") for record in tape_file.records]
+        rows = [(state, tape_file.number, record, "") for record in tape_file.records]
         summaries = [f"Record {record.number:,}  •  {record.length:,} bytes"
                      f"  •  0x{record.image_offset:08X}" + ("  •  ERROR" if record.error else "")
                      for record in tape_file.records]
@@ -1086,37 +1176,62 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
     def on_ibm_selected(self, selection, _pspec):
         if self._rebuilding_navigation or not self._ibm_mode():
             return
-        state = self._active_state()
-        index = selection.get_selected()
-        if not state or index == Gtk.INVALID_LIST_POSITION or index >= len(state.catalog.files):
+        row = self._selected_row()
+        if row is None:
             self._set_records([], [])
             self._update_ibm_actions()
             self._sync_map_selection()
             self._set_view_text("Select an IBM file to view its properties.", "IBM file properties")
             return
-        state.ibm_index = index
-        state.ibm_record_index = None
-        self._show_ibm_file(state)
+        state = self._selected_ibm_state()
+        if len(self._browse_states) == 1:
+            state.ibm_index = row.parts[0].item.ordinal - 1
+            state.ibm_record_index = None
+        else:
+            self._combined_selection = self._row_key(row)
+            self._combined_record_positions.pop(self._combined_selection, None)
+        self._show_ibm_file()
         self._update_ibm_actions()
         self._sync_map_selection()
 
-    def _show_ibm_file(self, state, restore=False):
-        item = state.catalog.files[state.ibm_index]
+    def _show_ibm_file(self, restore=False):
+        row = self._selected_row()
+        if not row:
+            return
+        item = row.parts[0].item
+        state = self._selected_ibm_state()
         self.record_heading.set_text(f"Records — {item.name} (seq {item.sequence})")
-        self._show_properties(item, state)
+        if len(row.parts) == 1:
+            self._show_properties(item, state)
+        else:
+            details = [f"{item.name} — {row.status}; {row.capture_status}",
+                       f"{sum(p.item.observed_records for p in row.parts):,} data records",
+                       f"{sum(p.item.data_bytes for p in row.parts):,} data bytes",
+                       "Label-chain evidence, not restore verification.",
+                       "Extract/Compare are not yet available for a joined chain."]
+            details.extend(row.warnings + row.notes)
+            for p in row.parts:
+                details.extend(["", self._source_name(p.volume_index), ibm_file_details(p.item)])
+            self._set_view_text("\n".join(details), f"IBM file properties — {item.name}")
+        if self._volume_warnings and len(self._browse_states) > 1:
+            self.text_buffer.insert(self.text_buffer.get_end_iter(), "\n\nVolume-set review:\n" + "\n".join(self._volume_warnings))
         if not self.inspector_button.get_active():
             self._set_records([], [])
             return
-        labels = {(label.raw_section, label.record): label.kind for label in item.labels}
         rows, summaries = [], []
-        for ref in ibm_record_refs(state.image, item):
-            record = state.image.files[ref.section].records[ref.record-1]
-            rows.append((ref.section, record, ref.role))
-            label = labels.get((ref.section, ref.record))
-            kind = f" ({label})" if label else ""
-            summaries.append(f"{ref.role}{kind} {record.number:,}  •  {record.length:,} bytes"
-                             f"  •  0x{record.image_offset:08X}" + ("  •  ERROR" if record.error else ""))
-        self._set_records(rows, summaries, state.ibm_record_index if restore else None)
+        for p in row.parts:
+            source, item = self._browse_states[p.volume_index], p.item
+            labels = {(label.raw_section, label.record): label.kind for label in item.labels}
+            for ref in ibm_record_refs(source.image, item):
+                record = source.image.files[ref.section].records[ref.record-1]
+                rows.append((source, ref.section, record, ref.role))
+                label = labels.get((ref.section, ref.record))
+                kind = f" ({label})" if label else ""
+                prefix = f"V{p.volume_index+1} · " if len(self._browse_states)>1 else ""
+                summaries.append(f"{prefix}{ref.role}{kind} {record.number:,}  •  {record.length:,} bytes"
+                                 f"  •  0x{record.image_offset:08X}" + ("  •  ERROR" if record.error else ""))
+        pos = (state.ibm_record_index if len(self._browse_states)==1 else self._combined_record_positions.get(self._row_key(row)))
+        self._set_records(rows, summaries, pos if restore else None)
 
     def _show_properties(self, item, state):
         reason = extraction_block_reason(state.image, state.catalog, item)
@@ -1132,7 +1247,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.on_ibm_records(None, None)
 
     def on_ibm_records(self, _action, _parameter):
-        if self._selected_ibm() is None:
+        if self._selected_row() is None:
             return
         if not self.inspector_button.get_active():
             self.inspector_button.set_active(True)
@@ -1142,19 +1257,18 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         if not self._ibm_mode():
             return
         self.record_box.set_visible(button.get_active())
-        state, item = self._active_state(), self._selected_ibm()
-        if state and item is not None:
-            self._show_ibm_file(state, restore=button.get_active())
+        if self._selected_row() is not None:
+            self._show_ibm_file(restore=button.get_active())
         if button.get_active():
             self.nav_pane.set_position(max(420, self.nav_pane.get_width() - 360))
 
     def on_ibm_properties(self, _action, _parameter):
-        state, item = self._active_state(), self._selected_ibm()
-        if not state or item is None:
+        row, state = self._selected_row(), self._selected_ibm_state()
+        if not row:
             return
         state.ibm_record_index = None
-        self.record_selection.set_selected(Gtk.INVALID_LIST_POSITION)
-        self._show_properties(item, state)
+        self._combined_record_positions.pop(self._row_key(row), None)
+        self._show_ibm_file()
 
     def on_record_selected(self, selection, _pspec):
         if self._rebuilding_navigation:
@@ -1163,9 +1277,12 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         index = selection.get_selected()
         if not state or index == Gtk.INVALID_LIST_POSITION or index >= len(self._record_rows):
             return
-        section, record, role = self._record_rows[index]
+        state, section, record, role = self._record_rows[index]
         if self._ibm_mode():
-            state.ibm_record_index = index
+            if len(self._browse_states)==1:
+                state.ibm_record_index = index
+            else:
+                self._combined_record_positions[self._row_key(self._selected_row())] = index
         else:
             state.record_index = index
         try:
@@ -1173,11 +1290,12 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         except Exception as exc:
             self._show_error("Could not read record", str(exc))
             return
-        item = self._selected_ibm()
+        row = self._selected_row()
+        item = row.parts[0].item if row else None
         prefix = f"IBM file:      {item.name} (sequence {item.sequence})\nRole:          {role}\n" if item else ""
         status = "ERROR FLAG SET" if record.error else "No error flag"
         header = (
-            f"{prefix}Format:        {state.image.format_name}\n"
+            f"{prefix}Source:        {state.image.path}\nFormat:        {state.image.format_name}\n"
             f"Raw section:   {section}\n"
             f"Record:        {record.number}\n"
             f"Length:        {record.length:,} bytes\n"
@@ -1189,13 +1307,15 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                             f"Record view — raw section {section}, record {record.number}")
 
     def on_ibm_donors(self, _action, _parameter):
-        state, item = self._active_state(), self._selected_ibm()
-        if not state or item is None:
+        row = self._selected_row()
+        if not row:
             return
+        item = row.parts[0].item
+        excluded = [self._browse_states[p.volume_index] for p in row.parts]
         lines = [f"Exact file-name candidates for {item.name}", "",
                  "Name matches are leads, not proof of compatible saved contents.", ""]
         candidates = matching_ibm_files(item.name, [s.catalog for s in self.open_images])
-        matches = [(self.open_images[i], f) for i, f in candidates if self.open_images[i] is not state]
+        matches = [(self.open_images[i], f) for i, f in candidates if all(self.open_images[i] is not s for s in excluded)]
         for other, candidate in matches:
             lines.extend([other.image.path, "  " + candidate.summary(),
                           f"  Volume {candidate.volume or '?'}; raw sections H={candidate.header_index} D={candidate.data_index} T={candidate.trailer_index}"])
@@ -1207,7 +1327,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self._set_view_text("\n".join(lines), f"Donor candidates — {item.name}")
 
     def on_ibm_compare(self, _action, _parameter):
-        state, item = self._active_state(), self._selected_ibm()
+        state, item = self._selected_ibm_state(), self._selected_ibm()
         if not state or item is None or item.data_index is None:
             return
         candidates = [(other, f) for other in self.open_images if other is not state
@@ -1264,7 +1384,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self._set_view_text("\n".join(lines), "IBM file comparison")
 
     def on_ibm_extract(self, _action, _parameter):
-        state, item = self._active_state(), self._selected_ibm()
+        state, item = self._selected_ibm_state(), self._selected_ibm()
         if not state or item is None:
             return
         reason = extraction_block_reason(state.image, state.catalog, item)

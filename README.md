@@ -198,7 +198,16 @@ remain selectable and the map scrolls horizontally when needed. Unassigned
 sections remain visible and clicking one switches to Raw Sections. Colors
 distinguish structural completion, EOV continuation, warnings and
 unclassified data — none is a proof of restore success. Gaps and framing
-do not contribute to payload widths. Volume sets are not yet joined in the GTK view.
+do not contribute to payload widths. Check images in IBM Files mode to browse the checked selection; with no
+checks the highlighted image remains the source. The Source column identifies
+each input, and **Join ordered volumes** (enabled by default) validates
+continuations in Images list order. Turn it off for independent sections.
+Each image has its own map; Auto wrap uses a 120-pixel target minimum and
+wraps long lists, while Equal width and By captured size retain one row per
+image. Both map portions select a grouped file. Browse Records retains the
+exact source of every record. Extract/Compare remain single-section actions.
+Raw Sections and whole-image Convert/Close continue to target the highlighted
+image, and Compare uses the checked selection.
 
 The read-only CLI `volume-set` accepts images in the explicitly supplied
 original volume order. It groups structurally validated EOV-to-next-header

@@ -79,3 +79,20 @@ class VolumeSetTests(unittest.TestCase):
         self.assertEqual(catalog_volume_set([b,c]).files[0].status,"unresolved structure")
         a = self.image(1,labeled(end="EOV")+[[b"after"]])
         self.assertEqual(len(catalog_volume_set([a,b]).files),2)
+
+    def test_combined_rows_and_wrapping(self):
+        from ibm_tape import combined_browser_files, catalog_ibm, wrapped_map_rows
+        a = self.image(1, labeled(seq=8,end="EOV"))
+        b = self.image(2, labeled(seq=8,sec=2))
+        c = self.image(3, labeled(seq=1))
+        images = [a,b,c]
+        cats = [catalog_ibm(i) for i in images]
+        rows, warnings = combined_browser_files(images,cats)
+        self.assertEqual([[p.volume_index for p in r.parts] for r in rows],[[0,1],[2]])
+        self.assertTrue(warnings)
+        rows,_ = combined_browser_files(images,cats,False)
+        self.assertEqual(len(rows),3)
+        groups = wrapped_map_rows(46,780)
+        self.assertEqual([i for group in groups for i in group], list(range(46)))
+        self.assertTrue(all(len(g)<=6 for g in groups))
+        self.assertEqual([list(g) for g in wrapped_map_rows(2,1)],[[0],[1]])
