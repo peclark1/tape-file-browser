@@ -5,6 +5,7 @@ Recognition is intentionally limited to standalone 80-byte label records.
 No save-stream content, split-record reconstruction or label editing.
 """
 from dataclasses import asdict, dataclass, field
+from datetime import date, timedelta
 from functools import cached_property
 import re
 
@@ -411,7 +412,21 @@ def ibm_file_columns(item: IBMFile) -> tuple[str, ...]:
     return (str(item.sequence) if item.sequence is not None else "?",
             item.name or "(unnamed)", f"{item.observed_records:,}",
             f"{item.data_bytes:,}", item.capture_status,
-            item.status)
+            item.status, str(item.section) if item.section is not None else "?")
+
+
+def legacy_label_date(raw: str) -> str | None:
+    """Interpret only the historical blank-century YYDDD form as 19YY.
+
+    Preserve raw bytes; do not guess other century indicators or special dates.
+    """
+    if not re.fullmatch(r" [0-9]{5}", raw):
+        return None
+    year, day = 1900 + int(raw[1:3]), int(raw[3:])
+    if not 1 <= day <= 366:
+        return None
+    value = date(year, 1, 1) + timedelta(days=day - 1)
+    return value.isoformat() if value.year == year else None
 
 
 def ibm_file_details(item: IBMFile) -> str:
@@ -422,7 +437,9 @@ def ibm_file_details(item: IBMFile) -> str:
              f"IBM section:       {item.section}",
              f"Volume ID:         {item.volume or '(unknown)'}",
              f"Volume set:        {item.volume_set or '(unknown)'}",
-             f"Created (raw):     {item.creation_raw!r}",
+             f"Created (raw):     {item.creation_raw!r}" + (
+                 f"  ({legacy_label_date(item.creation_raw)}, legacy 19YY)"
+                 if legacy_label_date(item.creation_raw) else ""),
              f"Expires (raw):     {item.expiration_raw!r}",
              f"Block format:      {item.block_format}",
              f"Block length:      {item.block_length}",
@@ -441,7 +458,7 @@ def ibm_file_details(item: IBMFile) -> str:
     lines.extend(["", "Original label records (CP037):"])
     lines.extend(f"  {label.kind} section {label.raw_section}, record {label.record}: {label.text}"
                  for label in item.labels)
-    lines.extend(["", "Select a record above to inspect its contents.",
+    lines.extend(["", "Open Browse Records to inspect individual record contents.",
                   "Capture status is not proof of saved-content integrity or restore compatibility."])
     return "\n".join(lines)
 
@@ -485,3 +502,95 @@ def extract_ibm_file_with_report(image: TapeImage, ordinal: int, output_path: st
         if temp_path is not None:
             os.unlink(temp_path)
     return report
+
+
+@dataclass(frozen=True)
+class TapeMapSegment:
+    """One selectable extent; coordinates refer to the original raw sections."""
+    name: str
+    sections: tuple[int, ...]
+    ibm_index: int | None
+    payload_bytes: int
+    records: int
+    status: str
+    details: str = ""
+
+    @property
+    def tooltip(self):
+        return (f"{self.name} — {self.payload_bytes:,} captured bytes, {self.records:,} records\n"
+                f"Raw sections: {', '.join(map(str, self.sections))}\n{self.details or self.status}")
+
+
+def tape_map_segments(image: TapeImage, catalog: IBMCatalog, named: bool) -> list[TapeMapSegment]:
+    """Represent every raw section once, including unassigned and empty sections.
+
+    Named mode groups only contiguous catalog sections, never separate volumes.
+    Counts include captured label bytes; framing, tape marks and gaps have no
+    payload width. Capture flags take precedence over structural classification.
+    """
+    result = []
+    i = 0
+    while i < len(image.files):
+        match = catalog.section_map.get(i)
+        item = match[0] if match else None
+        indexes = (i,)
+        if named and item and item.header_index == i:
+            candidate = tuple(n for n in (item.header_index, item.data_index,
+                                          item.trailer_index) if n is not None)
+            if candidate == tuple(range(i, i + len(candidate))):
+                indexes = candidate
+        raw = [image.files[n] for n in indexes]
+        if any(f.errors for f in raw) or (item and (item.error_records or item.label_errors or item.issues
+                                                   or item.status == "incomplete")):
+            status = "warning"
+        elif item and item.trailer_kind == "EOV1":
+            status = "continuation"
+        elif item:
+            status = "complete"
+        else:
+            status = "unclassified"
+        name = (item.name or "(unnamed)") if named and item else f"Section {i}"
+        if not named and match:
+            name += f" · {item.name} [{match[1]}]"
+        result.append(TapeMapSegment(name, indexes, item.ordinal - 1 if named and item else None,
+                                     sum(f.total_bytes for f in raw),
+                                     sum(len(f.records) for f in raw), status,
+                                     (f"IBM sequence {item.sequence}, section {item.section} · "
+                                      f"{item.status} · {item.capture_status}" if item else
+                                      "Flagged raw records" if status == "warning" else "Unclassified raw section")))
+        i += len(indexes)
+    return result
+
+
+def tape_map_widths(segments: list[TapeMapSegment], available: int, equal: bool,
+                    minimum: int = 28, spacing: int = 2) -> list[int]:
+    """Pixel apportionment with a selectable minimum and scrolling on overflow."""
+    n = len(segments)
+    if not n:
+        return []
+    budget = max(n * minimum, available - spacing * (n - 1))
+    weights = [1 if equal else max(0, seg.payload_bytes) for seg in segments]
+    if not any(weights):
+        weights = [1] * n
+    widths = [0] * n
+    pending = list(range(n))
+    remaining = budget
+    # Clamp tiny extents first and distribute the remaining space by weight.
+    while pending:
+        total = sum(weights[i] for i in pending)
+        if not total:
+            for i in pending:
+                widths[i] = remaining // len(pending)
+            break
+        small = [i for i in pending if remaining * weights[i] < minimum * total]
+        if not small:
+            for i in pending:
+                widths[i] = remaining * weights[i] // total
+            break
+        for i in small:
+            widths[i] = minimum
+            remaining -= minimum
+        pending = [i for i in pending if not widths[i]]
+    for i in range(budget - sum(widths)):
+        widths[i % n] += 1
+    return widths

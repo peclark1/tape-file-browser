@@ -113,3 +113,46 @@ their catalog entries and raw coordinates were in physical order. The QDOC
 GUI extraction helper produced a verified derivative and JSON sidecar in a
 temporary directory. These capture variants need not have identical record
 counts to other passes of the same physical tapes.
+
+
+## GTK tape map and file-focused navigation (2026-12-25)
+
+Successor branch `feature/ibm-tape-map`, stacked on PR #52. Confirmed the
+previous IBM Files mode on the user's Ubuntu desktop from their SAV88 V1
+screenshot; previous branch remains fixed.
+
+- Default IBM view hides the record list; select for properties, double-click
+  or choose Browse Records to inspect individual records. Closing the inspector
+  frees the space and restores properties; selections survive mode/image changes.
+  Raw Sections retains its record-oriented layout.
+- Add section number, wider capture/structure columns and a conservative
+  legacy blank-century YYDDD date display (always retain raw label).
+- Persistent interactive tape map for the selected image, grouped by recognized
+  IBM file section or by raw section in Raw Sections mode. Map and list
+  selection are linked; named extents use the same right-click menu. Unassigned
+  sections are preserved; selecting one in IBM mode switches to raw navigation.
+- Map widths use captured payload bytes including labels, with a selectable
+  minimum and horizontal scrolling; equal-width mode is also available.
+  Empty sections remain visible. Tape marks, container framing and gap
+  markers are not drawn as payload. The map is **not** physical distance.
+- Blue: structurally complete; amber: EOV / continues; red: flags or
+  structural warnings; gray: unclassified. Later section numbers alone do
+  not prove continuation and are shown in the tooltip and table.
+  Selection uses an outline. No verified/restore-success color is inferred.
+- No new runtime dependency beyond GTK4. GUI test is run under Xvfb in a
+  dedicated CI job; headless local tests cover geometry, coverage and
+  classification, and compile all Python changes.
+
+Next: explicit ordered volume sets, validate VOL/HDR/EOF/EOV identities,
+  sequence/section continuity and boundary placement without assuming that
+  names or later-volume section numbers uniquely identify a continuation.
+  Then compare maps, implement plan-based builder, and add record recovery.
+  No original image writes, label edits, or multi-volume joining yet.
+
+
+Local validation: 27 headless tests passed, GTK smoke test skipped locally
+(no GTK4/display); compile and shell checks passed. Available private SAV88
+V1/V2 captures mapped 8/46 named segments and 24/138 raw segments, respectively,
+covering every physical section exactly once and preserving byte/record totals.
+Historical map input was read-only; no capture contents committed. CI GTK smoke
+test and the user's interactive Ubuntu test remain the review checkpoints.

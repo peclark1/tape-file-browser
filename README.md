@@ -182,13 +182,25 @@ The tape browser recognizes standalone 80-byte CP037 VOL1/HDR1/HDR2 and
 EOF/EOV label sections and associates them with the underlying raw data records.
 The GTK **IBM Files** mode lists one row per recognized IBM labeled file
 section, with separate sequence, name, record count, bytes, capture and
-structure columns. Select a file to browse its header, data and trailer records
-in physical order; selecting a record shows its original raw coordinates and
-contents. **Raw Sections** switches back to the original navigation, including
+structure columns. Select a file to view its properties. Double-click it or choose **Browse
+Records** to open the optional inspector, which shows header, data and trailer
+records in physical order. Selecting a record shows its original raw
+coordinates and contents. Toggle Browse Records off to restore the full-width
+file list. The table includes the actual IBM section number. **Raw Sections** switches back to the original navigation, including
 unassigned sections. Each open image remembers its selection in both modes.
 The TUI **i** command still displays the catalog report.
 
-In IBM Files mode, double-click a file for properties, or use **File actions**
+The GTK tape map below the browser presents the active image from BOT to end
+of capture. Click a segment to select its table row; right-click a named
+segment for the same file actions as the table. Scale by captured payload
+bytes (including labels) or choose equal widths; small and empty sections
+remain selectable and the map scrolls horizontally when needed. Unassigned
+sections remain visible and clicking one switches to Raw Sections. Colors
+distinguish structural completion, EOV continuation, warnings and
+unclassified data — none is a proof of restore success. Gaps and framing
+do not contribute to payload widths. Volume sets are not yet joined.
+
+In IBM Files mode, single-click a file for properties, or use **File actions**
 (or the row context menu) to find same-name donor candidates in other open
 images, compare explicitly selected files, or extract eligible files into a
 new SIMH image with an adjacent `.extraction.json` provenance report.
