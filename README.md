@@ -242,6 +242,29 @@ tape. Use a disposable system for restore testing; original images remain
 read-only. See [IBM tape catalog implementation and handoff](docs/IBM_TAPE_CATALOG_HANDOFF.md)
 for verified behavior, limitations and the multi-source Tape Builder roadmap.
 
+### File contents and external viewers
+
+In IBM Files mode open **File actions → View File Contents** for a paged
+observed-payload view (hex + CP037, CP037 text or ASCII). Jump by decimal or
+hex byte offset, search for EBCDIC/ASCII text or hex bytes, and inspect source
+record coordinates. Searches can span records and validated continuation
+sections. Initial IMD1 and L/D/save-directory signatures are reported as
+recognition only, not full object decoding. Flagged records remain visible;
+unknown or missing bytes are never fabricated.
+
+**Open With…** creates an isolated private temporary binary or CP037-rendered
+text copy with a JSON provenance report (including initial output SHA-256,
+source paths, ordinals, raw sections and capture status). Choose the system
+default app, Sublime Text (`subl`), terminal hexedit
+(`x-terminal-emulator -e hexedit` on Linux), or a custom command. Custom
+commands are parsed as arguments, not a shell script; use a standalone
+`{file}` token or let the browser append the working-copy path. The last
+custom command persists in the user configuration directory. Viewer
+executables must already be installed. A copy remains in the private
+temporary directory for the external app to use; delete it when finished.
+Text exports are display renderings, **not** recovered source members.
+External edits never feed back to an archive or a tape-building plan.
+
 ## Experimental CISC AS/400 DASD explorer
 
 The repository includes an experimental, read-only explorer for raw CISC AS/400 DASD images with 520-byte sectors. The storage-header/recovery model and the higher-level object/context/database reconstruction have been independently exercised against both the surviving B10/0671S15 image and a separate one-disk V2R3 image.

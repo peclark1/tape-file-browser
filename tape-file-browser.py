@@ -5,6 +5,8 @@ import json
 import os
 import sys
 import threading
+import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from functools import cached_property
@@ -27,7 +29,8 @@ from tape_formats import (
     open_tape_image,
     verify_logical_tapes,
 )
-from tape_text import format_ebcdic, size_summary
+from tape_text import format_ebcdic, ebcdic_text, size_summary
+from tape_payload import PayloadStream, prepare_viewer_copy, viewer_argv, search_bytes
 
 APP_ID = "com.peclark.TapeFileBrowser"
 
@@ -40,6 +43,9 @@ class OpenImageState:
     compare_selected: bool = False
     ibm_index: int | None = None
     ibm_record_index: int | None = None
+
+    def __post_init__(self):
+        self.source_stamp = PayloadStream._stat(self.image.path)
 
     @cached_property
     def catalog(self):
@@ -678,6 +684,8 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         for name, label, handler in (
             ("ibm-properties", "Properties", self.on_ibm_properties),
             ("ibm-records", "Browse Records", self.on_ibm_records),
+            ("ibm-view", "View File Contents…", self.on_ibm_view),
+            ("ibm-external", "Open With…", self.on_ibm_external),
             ("ibm-extract", "Extract File…", self.on_ibm_extract),
             ("ibm-compare", "Compare With…", self.on_ibm_compare),
             ("ibm-donors", "Find Donors", self.on_ibm_donors),
@@ -1011,6 +1019,8 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         rules = {
             "ibm-properties": ready,
             "ibm-records": ready,
+            "ibm-view": ready and any(p.item.data_index is not None for p in row.parts),
+            "ibm-external": ready and any(p.item.data_index is not None for p in row.parts),
             "ibm-extract": single and not extraction_block_reason(state.image, state.catalog, item),
             "ibm-compare": single and item.data_index is not None and any(
                 other is not state and any(f.data_index is not None for f in other.catalog.files)
@@ -1305,6 +1315,223 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             "Encoding:      IBM EBCDIC CP037\n\n")
         self._set_view_text(header + format_ebcdic(data),
                             f"Record view — raw section {section}, record {record.number}")
+
+    def _payload_stream(self):
+        row = self._selected_row()
+        if not row:
+            return None
+        parts = [(self._browse_states[p.volume_index], p.item) for p in row.parts]
+        for source, _ in parts:
+            if PayloadStream._stat(source.image.path) != source.source_stamp:
+                raise ValueError(f"Source changed since opening: {source.image.path}; reopen the tape")
+        return PayloadStream([(source.image, item) for source,item in parts])
+
+    def on_ibm_view(self, _action, _parameter):
+        row = self._selected_row()
+        if not row:
+            return
+        try:
+            stream = self._payload_stream()
+            hints = stream.summary()
+        except Exception as exc:
+            self._show_error("Could not open file contents", str(exc))
+            return
+        dlg = Gtk.Window(title=f"File contents — {row.parts[0].item.name}",
+                         transient_for=self, modal=True, default_width=1040, default_height=650)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for edge in ("top", "bottom", "start", "end"):
+            getattr(outer, f"set_margin_{edge}")(10)
+        dlg.set_child(outer)
+        label = Gtk.Label(label=f"{stream.size:,} observed payload bytes · {len(stream.records):,} records · "
+                                f"{stream.errors:,} flagged records. Labels/marks excluded.", xalign=0)
+        outer.append(label)
+        if hints:
+            outer.append(Gtk.Label(label="Recognized signatures (not decoded objects): " + "; ".join(hints), xalign=0, wrap=True))
+        bar = Gtk.Box(spacing=6)
+        previous = Gtk.Button(label="Previous")
+        following = Gtk.Button(label="Next")
+        offset = Gtk.Entry(placeholder_text="Byte offset (decimal or 0xhex)", width_chars=18)
+        goto = Gtk.Button(label="Go")
+        mode = Gtk.DropDown.new_from_strings(["Hex + EBCDIC", "EBCDIC", "ASCII"])
+        for control in (previous, following, offset, goto, mode):
+            bar.append(control)
+        outer.append(bar)
+        searchbar = Gtk.Box(spacing=6)
+        query = Gtk.Entry(placeholder_text="Find bytes or text", hexpand=True)
+        searchmode = Gtk.DropDown.new_from_strings(["EBCDIC", "ASCII", "Hex"])
+        find = Gtk.Button(label="Find next")
+        for control in (query, searchmode, find):
+            searchbar.append(control)
+        outer.append(searchbar)
+        status = Gtk.Label(xalign=0, wrap=True)
+        outer.append(status)
+        text_view = self._make_text_view("")
+        scroll = Gtk.ScrolledWindow(vexpand=True, hexpand=True)
+        scroll.set_child(text_view)
+        outer.append(scroll)
+        page_size = 4096
+        current = 0
+        searching = False
+        closed = False
+
+        def render(start):
+            nonlocal current
+            try:
+                current = min(max(0,start), max(0,stream.size-1))
+                data = stream.read(current,page_size)
+                if mode.get_selected()==0:
+                    lines = [f"{current+i:010X}  " + " ".join(f"{b:02X}" for b in data[i:i+16]).ljust(47)
+                             + "  |" + ebcdic_text(data[i:i+16]) + "|" for i in range(0,len(data),16)]
+                else:
+                    decode = ebcdic_text if mode.get_selected()==1 else lambda b: "".join(chr(x) if 32<=x<127 else "." for x in b)
+                    lines = [f"{current+i:010X}: {decode(data[i:i+64])}" for i in range(0,len(data),64)]
+                text_view.get_buffer().set_text("\n".join(lines))
+                scroll.get_vadjustment().set_value(0)
+                offset.set_text(f"0x{current:X}")
+                loc = stream.location(current)
+                status.set_text((f"Bytes {current:,}–{current+len(data)-1:,}  ·  {loc[0]} · raw section {loc[1]} · "
+                                 f"record {loc[2]}, byte {loc[3]}" + (" · FLAGGED" if loc[4] else "")) if loc else "No captured bytes")
+                previous.set_sensitive(current>0)
+                following.set_sensitive(current+page_size<stream.size)
+            except Exception as exc:
+                status.set_text(str(exc))
+
+        def jump(*_):
+            try:
+                value = offset.get_text().strip()
+                n = int(value, 16 if value.lower().startswith("0x") else 10)
+                if not 0 <= n < stream.size:
+                    raise ValueError("Offset outside observed payload")
+                render(n)
+            except ValueError as exc:
+                status.set_text(str(exc))
+
+        def search(*_):
+            nonlocal searching
+            if searching or closed:
+                return
+            try:
+                needle = search_bytes(query.get_text(), ["EBCDIC","ASCII","Hex"][searchmode.get_selected()])
+                if not needle:
+                    raise ValueError("Enter a search value")
+            except (ValueError, UnicodeError) as exc:
+                status.set_text(str(exc))
+                return
+            searching = True
+            find.set_sensitive(False)
+            start = current+1 if getattr(find,"last_hit",None)==current else current
+            status.set_text("Searching observed payload…")
+
+            def complete(result, error):
+                nonlocal searching
+                searching = False
+                if not closed:
+                    find.set_sensitive(True)
+                    if error or result is None:
+                        status.set_text(error or "No further match")
+                    else:
+                        find.last_hit = result
+                        render(result)
+                return False
+
+            def worker():
+                try:
+                    result = stream.find(needle,min(start,stream.size))
+                    GLib.idle_add(complete,result,None)
+                except Exception as exc:
+                    GLib.idle_add(complete,None,str(exc))
+            threading.Thread(target=worker,daemon=True).start()
+
+        def close(*_):
+            nonlocal closed
+            closed = True
+            return False
+
+        self._payload_window = dlg
+        dlg.connect("close-request", close)
+        previous.connect("clicked",lambda *_: render(max(0,current-page_size)))
+        following.connect("clicked",lambda *_: render(current+page_size))
+        goto.connect("clicked",jump)
+        offset.connect("activate",jump)
+        mode.connect("notify::selected",lambda *_: render(current))
+        find.connect("clicked",search)
+        query.connect("activate",search)
+        render(0)
+        dlg.present()
+
+    def on_ibm_external(self, _action, _parameter):
+        row = self._selected_row()
+        if not row:
+            return
+        try:
+            stream = self._payload_stream()
+        except Exception as exc:
+            self._show_error("Could not prepare viewer", str(exc))
+            return
+        name = row.parts[0].item.name
+        dlg = Gtk.Dialog(title=f"Open {name} with…", transient_for=self, modal=True)
+        dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dlg.add_button("Create copy and open", Gtk.ResponseType.ACCEPT)
+        dlg.set_default_size(660, 200)
+        content = dlg.get_content_area()
+        content.set_spacing(8)
+        for edge in ("top","bottom","start","end"):
+            getattr(content,f"set_margin_{edge}")(12)
+        content.append(Gtk.Label(label="Create an isolated working copy. Text is a CP037 rendering, not decoded source. "
+                                      "The copy and provenance remain in a private temporary directory.", xalign=0, wrap=True))
+        output = Gtk.DropDown.new_from_strings(["Raw binary payload (.bin)", "EBCDIC text rendering (.txt)"])
+        presets = Gtk.DropDown.new_from_strings(["System default", "Sublime Text", "hexedit in terminal", "Custom command"])
+        command = Gtk.Entry(placeholder_text="Executable and arguments, e.g. ghex {file}")
+        config = Path(GLib.get_user_config_dir())/"tape-file-browser"/"viewer-command.txt"
+        try:
+            saved = config.read_text(encoding="utf-8").strip()
+        except OSError:
+            saved = ""
+        command.set_text(saved)
+        command.set_sensitive(False)
+        def preset_changed(*_):
+            choice = presets.get_selected()
+            command.set_sensitive(choice==3)
+            if choice in (1,2):
+                output.set_selected(1 if choice==1 else 0)
+        presets.connect("notify::selected",preset_changed)
+        for widget in (output,presets,command):
+            content.append(widget)
+        def respond(dialog,response):
+            if response != Gtk.ResponseType.ACCEPT:
+                dialog.destroy()
+                return
+            choice = presets.get_selected()
+            custom = command.get_text()
+            cmd = {0:None,1:"subl {file}",2:"x-terminal-emulator -e hexedit {file}",3:custom}[choice]
+            if cmd is not None:
+                try:
+                    viewer_argv(cmd,"placeholder")
+                    if choice==3:
+                        config.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+                        with tempfile.NamedTemporaryFile(mode="w",dir=config.parent,delete=False,encoding="utf-8") as handle:
+                            handle.write(custom+"\n")
+                            temp = handle.name
+                        os.replace(temp,config)
+                except (OSError,ValueError) as exc:
+                    self._show_error("Invalid viewer command", str(exc))
+                    return
+            representation = "binary" if output.get_selected()==0 else "text"
+            dialog.destroy()
+            def launch(report):
+                path = report["output_path"]
+                self._set_view_text(json.dumps(report,indent=2), "External viewer working copy")
+                try:
+                    if cmd is None:
+                        Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(),None)
+                    else:
+                        subprocess.Popen(viewer_argv(cmd,path),shell=False)
+                except Exception as exc:
+                    self._show_error("Viewer could not be started",f"{exc}\nWorking copy: {path}")
+            self._run_ibm_operation("Preparing private viewer copy…",
+                                    lambda: prepare_viewer_copy(stream,name,representation),launch)
+        dlg.connect("response",respond)
+        dlg.present()
 
     def on_ibm_donors(self, _action, _parameter):
         row = self._selected_row()
