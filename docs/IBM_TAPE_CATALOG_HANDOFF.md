@@ -300,3 +300,27 @@ committed. Local unit tests (45 cases plus GTK class skipped locally);
 GTK/Xvfb CI regression includes mapping column, properties, map tooltip,
 remembered chooser location. Next: desktop test and compare actual V1R1M2
 donor components with the new descriptions before any hybrid restore.
+
+## Tape Library and donor evidence — 2026-12-25
+
+Successor `feature/ibm-donor-library` on mapping PR #59. Explicit per-root
+recursive search configuration (XDG JSON) and opt-in automatic read-only
+opening; refreshable local SQLite index caches path/stat signature/IBM label
+name and ordinal, not payload. No default scan, no child symlink traversal,
+no writes to tape images. Changed images recataloged; removed or inaccessible
+roots and malformed images unavailable as candidates, scan issues reported.
+Find Donors enabled with only one image; evaluates open and indexed exact-name
+matches against unflagged target record fingerprints, block counts, HDR2,
+capture/structure and same-length donor records at flagged positions.
+Conservative section-1 strong classification, later/joined sections only
+review; no release/restore claim and no automatic substitution. Explicit
+open or opt-in unique strong match opens donor without changing base selection.
+Existing builder accepts explicitly loaded donors.
+
+Local unit tests 49 passed (GTK class skipped locally), added regression for
+persistent configurable roots, incremental indexing, deleted/changed files,
+malformed images, symlink/hardlink safety, strong and ambiguous candidates,
+and GTK configured-library/auto-open workflow. No actual archival images or
+private content committed. Next guided repair wizard: user-defined suspect
+files, aggregated evidence per base slot and plan selections, then licensed
+program grouping and combined construction with installation-control research.
