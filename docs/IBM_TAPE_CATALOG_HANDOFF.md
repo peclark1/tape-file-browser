@@ -366,3 +366,19 @@ PR #61: unit and GTK/Xvfb jobs passed, including guided target selection,
 manual suspect entry, weaker-donor consent, stage-three preview and back
 navigation. Real historical test was preview-only; GUI desktop and actual
 restore compatibility still require user testing.
+
+## Selected-file guided repair — 2026-12-25
+
+Successor `feature/ibm-focused-repair` on PR #61. User's G1750 test selected
+QSS1.L2924.B01 (IBM sequence 39, catalog ordinal 32) but the context action
+opened the whole-volume checklist, including a blocked leading continuation.
+Split entry points: toolbar Repair retains whole-volume wizard; file context
+Guided Repair searches the exact physical catalog entry directly, using the
+existing index and open images without rescanning. Shows only writer-eligible
+donors; counts excluded candidates, explains blocked target/no matches, and
+requires explicit review consent for weaker eligible donors. No automatic
+replacement; preview and writer safeguards unchanged, including unresolved
+damage elsewhere. Joined rows are not eligible for single-file repair.
+Regression exercises selected ordinal != IBM sequence, invalid donor hiding,
+preview/back, blocked target, and unchanged toolbar entry. No format claims
+or archival image changes. Next: desktop validation and product aggregation.

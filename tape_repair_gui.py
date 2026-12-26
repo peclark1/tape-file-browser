@@ -8,10 +8,11 @@ from tape_repair import assess_base, search_repair, preview_repair, build_repair
 
 
 class RepairWizard:
-    def __init__(self, window, preferred=None):
+    def __init__(self, window, preferred=None, focused_entry=None):
         self.window = window
         self.bases = [s for s in window.open_images if s.image.format_name == "SIMH" and s.catalog.files]
         self.base_index = self.bases.index(preferred) if preferred in self.bases else 0
+        self.focused_entry = focused_entry
         self.target_selections = {}
         self.refresh = False
         self.choices = {}
@@ -71,7 +72,10 @@ class RepairWizard:
         if not self.bases:
             self.window._show_info("Repair Tape","Open a SIMH tape with IBM-labeled files first.")
             return
-        self.select_targets()
+        if self.focused_entry is not None:
+            self._search_targets({self.focused_entry})
+        else:
+            self.select_targets()
 
     def select_targets(self):
         dialog,content,next_button=self._page("Repair Tape — 1 of 3 · Base and suspect files","Search donors")
@@ -140,34 +144,42 @@ class RepairWizard:
             if not selected:
                 self.select_targets()
                 return
-            state=self.bases[self.base_index]
-            paths=[s.image.path for s in self.window.open_images]
-            settings=self.window.library_settings
-            self.choices={}
-            self.review_ack=False
-            def work():
-                notes=[]
-                if self.refresh and settings.roots:
-                    report=self.window._refresh_library(settings)
-                    notes=report["errors"]
-                def progress(i,n,path):
-                    if i==1 or i==n or i%10==0:
-                        GLib.idle_add(self.window._update_busy_dialog,
-                                      f"Comparing donor images {i}/{n}…\n{os.path.basename(path)}")
-                report=search_repair(state.image.path,selected,paths,self.window.tape_library,
-                                     settings.roots,[f.to_dict() for f in state.catalog.files],progress)
-                report["errors"]=notes+report["errors"]
-                return report
-            def done(report):
-                self.search=report
-                self.select_donors()
-            self._work("Searching repair donors…",work,done,self.select_targets)
+            self._search_targets(selected)
         dialog.connect("response",response)
         dialog.present()
 
+    def _search_targets(self, selected):
+        state=self.bases[self.base_index]
+        paths=[s.image.path for s in self.window.open_images]
+        settings=self.window.library_settings
+        self.choices={}
+        self.review_ack=False
+        def work():
+            notes=[]
+            if self.refresh and settings.roots:
+                report=self.window._refresh_library(settings)
+                notes=report["errors"]
+            def progress(i,n,path):
+                if i==1 or i==n or i%10==0:
+                    GLib.idle_add(self.window._update_busy_dialog,
+                                  f"Comparing donor images {i}/{n}…\n{os.path.basename(path)}")
+            report=search_repair(state.image.path,selected,paths,self.window.tape_library,
+                                 settings.roots,[f.to_dict() for f in state.catalog.files],progress)
+            report["errors"]=notes+report["errors"]
+            return report
+        def done(report):
+            self.search=report
+            self.select_donors()
+        self._work("Searching repair donors…",work,done,
+                   self.select_targets if self.focused_entry is None else lambda:None)
+
     def select_donors(self):
-        dialog,content,next_button=self._page("Repair Tape — 2 of 3 · Review donors","Preview repair",True)
-        content.append(self._label(f"{self.search['base']}\n{self.search['candidate_images']} candidate image(s) evaluated. Choose a replacement or retain each selected base file. Blocked candidates cannot be selected."))
+        focused=self.focused_entry is not None
+        title="Repair selected file — 1 of 2 · Choose donor" if focused else "Repair Tape — 2 of 3 · Review donors"
+        dialog,content,next_button=self._page(title,"Preview repair",not focused)
+        instruction=("Only writer-eligible donors for the selected file are shown. Choose a replacement."
+                     if focused else "Choose a replacement or retain each selected base file. Blocked candidates cannot be selected.")
+        content.append(self._label(f"{self.search['base']}\n{self.search['candidate_images']} candidate image(s) evaluated. {instruction}"))
         content.append(self._label(self.search["warning"]))
         unique=Gtk.Button(label="Select unique strong matches")
         content.append(unique)
@@ -196,7 +208,8 @@ class RepairWizard:
             rows.append(Gtk.Separator())
             rows.append(self._label(target["summary"]))
             eligible=[c for c in group["candidates"] if not c["blocked"]]
-            picker=Gtk.DropDown.new_from_strings(["Retain base file (not repaired)"]+
+            placeholder="Choose a donor…" if focused else "Retain base file (not repaired)"
+            picker=Gtk.DropDown.new_from_strings([placeholder]+
                 [f"{c['rank']} — {os.path.basename(c['path'])}, entry {c['entry']}" for c in eligible])
             picker.set_enable_search(True)
             for i,candidate in enumerate(eligible,1):
@@ -217,13 +230,19 @@ class RepairWizard:
                         f"matching HDR2: {c['matching_hdr2']}; flagged positions with same-length donor: "
                         f"{c['flagged_positions_with_readable_same_length_donor']}")
                 else:
-                    d.set_text(g["target"]["blocked"] or
-                        f"{len(e)} writer-eligible candidate(s); base will remain unchanged.")
+                    if focused:
+                        message=(f"{len(e)} writer-eligible candidate(s). Select a donor to continue."
+                                 if e else "No writer-eligible donors found. Open additional tapes or refresh Tape Library, then try again.")
+                    else:
+                        message=f"{len(e)} writer-eligible candidate(s); base will remain unchanged."
+                    d.set_text(g["target"]["blocked"] or message)
                 changed()
             picker.connect("notify::selected",detail)
             detail()
             blocked=[c for c in group["candidates"] if c["blocked"]]
-            if blocked:
+            if blocked and focused:
+                rows.append(self._label(f"{len(blocked)} candidate(s) excluded by writer eligibility checks."))
+            elif blocked:
                 exp=Gtk.Expander(label=f"{len(blocked)} blocked candidate(s)")
                 exp.set_child(self._label("\n".join(f"{c['path']} — entry {c['entry']}: {c['blocked']}" for c in blocked)))
                 rows.append(exp)
@@ -238,6 +257,10 @@ class RepairWizard:
                     picker.set_selected(strong[0])
         unique.connect("clicked",select_unique)
         self.review_check.connect("toggled",changed)
+        if focused and not any(eligible for _,eligible in self.donor_pickers.values()):
+            unique.set_sensitive(False)
+            self.review_check.set_sensitive(False)
+            dialog.get_widget_for_response(Gtk.ResponseType.CANCEL).set_label("Close")
         changed()
         def response(dlg,choice):
             self.choices,weaker=current()
@@ -256,7 +279,9 @@ class RepairWizard:
         dialog.present()
 
     def preview(self):
-        dialog,content,next_button=self._page("Repair Tape — 3 of 3 · Review and save","Save repaired tape…",True)
+        title=("Repair selected file — 2 of 2 · Review and save" if self.focused_entry is not None
+               else "Repair Tape — 3 of 3 · Review and save")
+        dialog,content,next_button=self._page(title,"Save repaired tape…",True)
         plan=self.review["builder_plan"]
         repair=self.review["repair"]
         remaining=repair["predicted_remaining_flagged_records"]
