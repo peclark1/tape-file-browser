@@ -716,7 +716,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
             ("ibm-compare", "Compare With…", self.on_ibm_compare),
             ("ibm-donors", "Find Donors", self.on_ibm_donors),
             ("ibm-builder", "Build Tape from This Image…", self.on_ibm_builder),
-            ("ibm-repair", "Guided Repair…", self.on_repair_tape),
+            ("ibm-repair", "Guided Repair…", self.on_repair_selected),
         )
         for name, label, handler in self._file_action_specs:
             action = Gio.SimpleAction.new(name, None)
@@ -1106,7 +1106,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                 for other in self.open_images),
             "ibm-donors": ready,
             "ibm-builder": single and state.image.format_name == "SIMH" and len(self.open_images) > 1,
-            "ibm-repair": ready and state.image.format_name == "SIMH",
+            "ibm-repair": single and state.image.format_name == "SIMH",
         }
         for name, enabled in rules.items():
             self.lookup_action(name).set_enabled(bool(enabled))
@@ -1817,6 +1817,13 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
 
     def on_repair_tape(self, _action, _parameter=None):
         self._repair_wizard = RepairWizard(self, self._selected_ibm_state() or self._active_state())
+        self._repair_wizard.start()
+
+    def on_repair_selected(self, _action, _parameter=None):
+        state, item = self._selected_ibm_state(), self._selected_ibm()
+        if not state or item is None or state.image.format_name != "SIMH":
+            return
+        self._repair_wizard = RepairWizard(self, state, focused_entry=item.ordinal)
         self._repair_wizard.start()
 
     def on_ibm_builder(self, _action, _parameter):

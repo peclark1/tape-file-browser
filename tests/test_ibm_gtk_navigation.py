@@ -315,6 +315,69 @@ class GTKNavigationTests(unittest.TestCase):
             wizard.dialog.response(self.Gtk.ResponseType.CANCEL)
             self.assertFalse((root/"base-repaired.tap").exists())
 
+    def test_context_repair_targets_selected_file_and_hides_blocked_donors(self):
+        from tape_library import LibrarySettings, TapeLibrary
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            base,donor,bad=[root/name for name in ("base.tap","donor.tap","bad.tap")]
+            write(base,labeled("OTHER",seq=38,sec=2)+
+                  labeled("OFFICE",seq=39,sec=2,volume=False,data=(b"aaa",b"bad")),error=(4,1))
+            write(donor,labeled("OFFICE",data=(b"aaa",b"bbb")))
+            write(bad,labeled("OFFICE",data=(b"aaa",b"bad")),error=(1,1))
+            win=self.module.TapeBrowserWindow(self.app)
+            self.addCleanup(win.destroy)
+            win.library_settings=LibrarySettings()
+            win.tape_library=TapeLibrary(root/"cache.sqlite3")
+            win.open_images=[self.module.OpenImageState(open_tape_image(str(p))) for p in (base,donor,bad)]
+            win._rebuild_image_rows()
+            win.image_list.select_row(win.image_list.get_row_at_index(0))
+            win.catalog_button.set_active(True)
+            win.ibm_selection.set_selected(1)
+            win._run_ibm_operation=lambda message,work,complete:complete(work())
+            win.lookup_action("ibm-repair").activate(None)
+            wizard=win._repair_wizard
+            self.assertEqual(wizard.focused_entry,2)
+            self.assertEqual(list(wizard.donor_pickers),[2])
+            self.assertIn("seq 39",wizard.search["groups"][0]["target"]["summary"])
+            self.assertEqual(len(wizard.search["groups"][0]["candidates"]),2)
+            picker,eligible=wizard.donor_pickers[2]
+            self.assertEqual([c["path"] for c in eligible],[str(donor)])
+            self.assertEqual(picker.get_model().get_n_items(),2)
+            self.assertIsNone(wizard.dialog.get_widget_for_response(self.Gtk.ResponseType.APPLY))
+            self.assertFalse(wizard.dialog.get_widget_for_response(self.Gtk.ResponseType.ACCEPT).get_sensitive())
+            picker.set_selected(1)
+            wizard.review_check.set_active(True)
+            wizard.dialog.response(self.Gtk.ResponseType.ACCEPT)
+            self.assertEqual(len(wizard.review["builder_plan"]["replacements"]),1)
+            wizard.dialog.response(self.Gtk.ResponseType.APPLY)
+            self.assertEqual(wizard.donor_pickers[2][0].get_selected(),1)
+            wizard.dialog.response(self.Gtk.ResponseType.CANCEL)
+            # Leading section 2 has no independently bounded start.
+            win.ibm_selection.set_selected(0)
+            win.lookup_action("ibm-repair").activate(None)
+            wizard=win._repair_wizard
+            self.assertEqual(list(wizard.donor_pickers),[1])
+            self.assertFalse(wizard.donor_pickers[1][1])
+            self.assertIn("possible multi-volume continuation",wizard.donor_details[1].get_text())
+            self.assertFalse(wizard.dialog.get_widget_for_response(self.Gtk.ResponseType.ACCEPT).get_sensitive())
+            wizard.dialog.response(self.Gtk.ResponseType.CANCEL)
+            # Independently bounded target, but all matching donors are blocked.
+            win.open_images.pop(1)
+            win._rebuild_image_rows()
+            win.image_list.select_row(win.image_list.get_row_at_index(0))
+            win.ibm_selection.set_selected(1)
+            win.lookup_action("ibm-repair").activate(None)
+            wizard=win._repair_wizard
+            self.assertEqual(list(wizard.donor_pickers),[2])
+            self.assertFalse(wizard.donor_pickers[2][1])
+            self.assertIn("No writer-eligible donors found",wizard.donor_details[2].get_text())
+            self.assertFalse(wizard.dialog.get_widget_for_response(self.Gtk.ResponseType.ACCEPT).get_sensitive())
+            wizard.dialog.response(self.Gtk.ResponseType.CANCEL)
+            # Existing whole-tape entry point still enumerates both files.
+            win.on_repair_tape(None)
+            self.assertEqual(set(win._repair_wizard.target_checks),{1,2})
+            win._repair_wizard.dialog.response(self.Gtk.ResponseType.CANCEL)
+
 
 if __name__ == "__main__":
     unittest.main()

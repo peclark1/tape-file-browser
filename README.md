@@ -1146,9 +1146,16 @@ future increments.
 
 ### Guided Repair Wizard
 
-Choose **Repair…** on the header or **Guided Repair…** from IBM File Actions
-or the context menu. The wizard constructs an experimental derivative of one
-physical SIMH base volume:
+Choose **Repair…** on the header for whole-volume repair, or select an IBM file
+and choose **Guided Repair…** from IBM File Actions or its context menu.
+The selected-file action skips the base/suspect checklist, searches only that
+physical catalog entry using open tapes and the existing library index, and
+shows only writer-eligible donors. Blocked donors are counted, not listed;
+if no eligible donor exists, the preview is unavailable. Review-only donors
+still require explicit acknowledgment. Joined multi-volume rows cannot start
+the selected-file workflow. The preview still accounts for damage elsewhere
+on the base volume. The whole-volume wizard uses the following three steps to
+construct an experimental derivative of one physical SIMH base volume:
 
 1. **Base and suspect files**: pick a loaded physical base image. Detected
    flagged records, label issues and incomplete sections are preselected.
