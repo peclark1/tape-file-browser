@@ -101,3 +101,49 @@ class GuidedRepairTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_repair(review,self.output,True)
         self.assertFalse(self.output.exists())
+
+    def test_progressive_whole_file_replacement_preserves_flags_and_readable_records(self):
+        from tape_builder import plan_tape
+        import shutil
+        data=(b"aaa",b"bbb",b"ccc",b"ddd",b"eee")
+        write(self.base,labeled("COBOL",data=data),error={(1,1),(1,2),(1,3)})
+        write(self.donor,labeled("COBOL",data=data),error={(1,2)})
+        copy=self.collection/"copy.tap"
+        shutil.copyfile(self.donor,copy)
+        complementary=self.collection/"complementary.tap"
+        write(complementary,labeled("COBOL",data=data),error={(1,0),(1,2)})
+        mismatch=self.collection/"mismatch.tap"
+        write(mismatch,labeled("COBOL",data=(b"xxx",)+data[1:]),error={(1,2)})
+        bad_length=self.collection/"bad_length.tap"
+        write(bad_length,labeled("COBOL",data=data[:1]+(b"longer",)+data[2:]),error={(1,2)})
+        self.lib.refresh([SearchRoot(str(self.collection))])
+        report=self.search((1,))
+        candidates={Path(c["path"]).name:c for c in report["groups"][0]["candidates"]}
+        good=candidates["donor.tap"]
+        self.assertEqual(good["strategy"],"improved replacement")
+        self.assertFalse(good["strong"])
+        self.assertIsNone(good["blocked"])
+        self.assertEqual(good["recoverable_positions"],[2,4])
+        self.assertEqual(good["equivalent_observations"],2)
+        self.assertEqual(candidates["complementary.tap"]["lost_readable_positions"],[1])
+        self.assertTrue(candidates["complementary.tap"]["blocked"])
+        self.assertTrue(candidates["mismatch.tap"]["blocked"])
+        self.assertTrue(candidates["bad_length.tap"]["blocked"])
+        # Existing general builder stays clean-only by default.
+        with self.assertRaises(ValueError):
+            plan_tape(self.base,[(1,self.donor,1)])
+        with self.assertRaisesRegex(ValueError,"Review-only"):
+            preview_repair(report,{1:(str(self.donor),1)})
+        review=preview_repair(report,{1:(str(self.donor),1)},True)
+        self.assertEqual(review["repair"]["predicted_remaining_flagged_records"],1)
+        self.assertEqual(review["builder_plan"]["replacements"][0]["strategy"],"improved replacement")
+        with self.assertRaisesRegex(ValueError,"Acknowledge"):
+            build_repair(review,self.output)
+        original=self.base.read_bytes()
+        result=build_repair(review,self.output,True)
+        self.assertEqual(result["output"]["flagged_records"],1)
+        out=open_tape_image(str(self.output))
+        self.assertEqual([r.error for r in out.files[1].records],[False,False,True,False,False])
+        self.assertEqual([out.read_record(r) for r in out.files[1].records],list(data))
+        self.assertEqual(original,self.base.read_bytes())
+        self.assertEqual(result["repair"]["decisions"][0]["evidence"]["recoverable_positions"],[2,4])

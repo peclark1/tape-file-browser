@@ -207,7 +207,8 @@ def _evidence(target_image, target, target_hashes, image, item):
     donor = _record_hashes(image,item)
     comparable = sum(not a[0] for a in target_hashes)
     matched = mismatched = filled = 0
-    for a,b in zip(target_hashes,donor):
+    recoverable_positions, lost_positions = [], []
+    for position,(a,b) in enumerate(zip(target_hashes,donor),1):
         if not a[0] and not b[0]:
             if a[1:] == b[1:]:
                 matched += 1
@@ -215,7 +216,18 @@ def _evidence(target_image, target, target_hashes, image, item):
                 mismatched += 1
         if a[0] and not b[0] and a[1] == b[1]:
             filled += 1
+            recoverable_positions.append(position)
+        if not a[0] and b[0]:
+            lost_positions.append(position)
     same_count = len(target_hashes) == len(donor)
+    same_lengths = same_count and all(a[1] == b[1] for a,b in zip(target_hashes,donor))
+    # Fingerprint deliberately ignores bytes in flagged records. Identical
+    # observations are not proof of independent archival reads.
+    fingerprint = hashlib.sha256()
+    for error,length,digest in donor:
+        fingerprint.update(bytes([bool(error)]) + length.to_bytes(8,"big"))
+        if digest is not None:
+            fingerprint.update(digest)
     attrs = _hdr2(target) is not None and _hdr2(target) == _hdr2(item)
     clean = _strong_slot(image,item) and not item.error_records
     strong = (clean and _strong_slot(target_image,target) and attrs and same_count
@@ -232,7 +244,12 @@ def _evidence(target_image, target, target_hashes, image, item):
     return dict(rank=rank, strong=strong, matched=matched, target_readable=comparable,
                 mismatched=mismatched, same_count=same_count, matching_hdr2=attrs,
                 flagged_positions_with_readable_same_length_donor=filled,
-                donor_records=len(donor), target_records=len(target_hashes))
+                donor_records=len(donor), target_records=len(target_hashes),
+                donor_flagged=sum(a[0] for a in donor),
+                target_flagged=sum(a[0] for a in target_hashes),
+                same_lengths=same_lengths, recoverable_positions=recoverable_positions,
+                lost_readable_positions=lost_positions,
+                observation_fingerprint=fingerprint.hexdigest())
 
 
 def evaluate_donors(target_path, target_ordinal, name, loaded_paths, library=None,
