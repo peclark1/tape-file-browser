@@ -34,7 +34,7 @@ def write(path, sections, error=None, gap=False, final_mark=True):
     with path.open("wb") as f:
         for i, section in enumerate(sections):
             for j, record in enumerate(section):
-                n = len(record) | (ERR if (i,j)==error else 0)
+                n = len(record) | (ERR if (i,j)==error or (isinstance(error,set) and (i,j) in error) else 0)
                 w = struct.pack("<I", n)
                 f.write(w+record+(b"\x00" if len(record)%2 else b"")+w)
                 if gap and i==1 and j==0:

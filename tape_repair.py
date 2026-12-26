@@ -82,13 +82,17 @@ def search_repair(base_path, selected, loaded_paths, library=None, roots=(), exp
                 for i in by_name[donor.name]:
                     target = active[i]
                     blocked = None
+                    strategy = None
+                    evidence = _evidence(base,target,hashes[i],image,donor)
                     try:
-                        check_replacement(base,cat,target,image,donor_cat,donor)
+                        strategy = check_replacement(base,cat,target,image,donor_cat,donor,
+                                                     allow_progressive=True,evidence=evidence)
                     except ValueError as exc:
                         blocked = str(exc)
-                    evidence = _evidence(base,target,hashes[i],image,donor)
                     strong = evidence["strong"] and not blocked
-                    found.append((i,dict(evidence,path=path,entry=donor.ordinal,
+                    if strategy == "improved replacement":
+                        evidence["rank"] = "improved replacement / review"
+                    found.append((i,dict(evidence,path=path,entry=donor.ordinal,strategy=strategy,
                         summary=donor.summary(),signature=stamp,blocked=blocked,strong=strong,
                         donor=donor.to_dict())))
             if signature(path) != stamp:
@@ -100,8 +104,16 @@ def search_repair(base_path, selected, loaded_paths, library=None, roots=(), exp
     if signature(base_path) != base_stamp:
         raise ValueError("Base changed during comparison")
     for group in groups.values():
+        observations = {}
+        for c in group["candidates"]:
+            observations.setdefault(c["observation_fingerprint"],[]).append(c)
+        for copies in observations.values():
+            for c in copies:
+                c["equivalent_observations"] = len(copies)
         group["candidates"].sort(key=lambda c: (bool(c["blocked"]),not c["strong"],
-            -c["matched"],c["mismatched"],c["path"],c["entry"]))
+            c["strategy"] != "improved replacement", c["mismatched"],
+            -len(c["recoverable_positions"]), c["donor_flagged"],
+            -c["matched"],c["path"],c["entry"]))
     return {"base":base_path,"signature":base_stamp,"groups":list(groups.values()),
             "inventory":inventory,"base_flagged_records":base.total_errors,
             "errors":errors,"warning":WARNING,"candidate_images":len(candidates)}
@@ -137,13 +149,15 @@ def preview_repair(search, choices, acknowledge_review=False):
         decisions.append({"target": group["target"], "donor_path":path, "donor_entry":ordinal,
                           "evidence":{k:c[k] for k in ("rank","strong","matched","target_readable",
                               "mismatched","same_count","matching_hdr2",
-                              "flagged_positions_with_readable_same_length_donor")},
+                              "flagged_positions_with_readable_same_length_donor",
+                              "strategy","donor_flagged","target_flagged","same_lengths",
+                              "recoverable_positions","lost_readable_positions","equivalent_observations")},
                           "review_acknowledged":not c["strong"]})
-    builder = plan_tape(search["base"], replacements)
+    builder = plan_tape(search["base"], replacements, allow_progressive=True)
     if any(signature(path) != stamp for path, stamp in checked.items()):
         raise ValueError("Source changed during preview; search again")
     unselected = [i for i in search["inventory"] if i["suspect"] and i["entry"] not in groups]
-    predicted = builder["base_flagged_records"] - sum(c["target"]["flagged_records"] for c in builder["replacements"])
+    predicted = builder["base_flagged_records"] - sum(c["target"]["flagged_records"] - c["donor"]["flagged_records"] for c in builder["replacements"])
     context = {"decisions":decisions,"selected_retained":retained,"unselected_suspect":unselected,
                "predicted_remaining_flagged_records":predicted,"search_issues":search["errors"],
                "warning":WARNING}

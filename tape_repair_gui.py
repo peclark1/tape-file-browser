@@ -183,7 +183,7 @@ class RepairWizard:
         content.append(self._label(self.search["warning"]))
         unique=Gtk.Button(label="Select unique strong matches")
         content.append(unique)
-        self.review_check=Gtk.CheckButton(label="I accept review-only donor choices despite weaker positional evidence")
+        self.review_check=Gtk.CheckButton(label="I accept review-only choices, including improved replacements with remaining damage")
         self.review_check.set_active(self.review_ack)
         content.append(self.review_check)
         rows=self._scroll(content)
@@ -210,7 +210,7 @@ class RepairWizard:
             eligible=[c for c in group["candidates"] if not c["blocked"]]
             placeholder="Choose a donor…" if focused else "Retain base file (not repaired)"
             picker=Gtk.DropDown.new_from_strings([placeholder]+
-                [f"{c['rank']} — {os.path.basename(c['path'])}, entry {c['entry']}" for c in eligible])
+                [f"{c['rank']} · {c['donor_flagged']} flagged — {os.path.basename(c['path'])}, entry {c['entry']}" for c in eligible])
             picker.set_enable_search(True)
             for i,candidate in enumerate(eligible,1):
                 if self.choices.get(ordinal)==(candidate["path"],candidate["entry"]):
@@ -228,7 +228,11 @@ class RepairWizard:
                         f"Readable target agreement: {c['matched']}/{c['target_readable']}; "
                         f"disagree: {c['mismatched']}; equal record count: {c['same_count']}; "
                         f"matching HDR2: {c['matching_hdr2']}; flagged positions with same-length donor: "
-                        f"{c['flagged_positions_with_readable_same_length_donor']}")
+                        f"{c['flagged_positions_with_readable_same_length_donor']}\n"
+                        f"Flagged data records: {c['target_flagged']} → {c['donor_flagged']}; "
+                        f"readable base positions lost: {len(c['lost_readable_positions'])}; "
+                        f"equal lengths: {c['same_lengths']}; "
+                        f"equivalent readable observations: {c['equivalent_observations']}")
                 else:
                     if focused:
                         message=(f"{len(e)} writer-eligible candidate(s). Select a donor to continue."
@@ -242,10 +246,8 @@ class RepairWizard:
             blocked=[c for c in group["candidates"] if c["blocked"]]
             if blocked and focused:
                 rows.append(self._label(f"{len(blocked)} candidate(s) excluded by writer eligibility checks."))
-            elif blocked:
-                exp=Gtk.Expander(label=f"{len(blocked)} blocked candidate(s)")
-                exp.set_child(self._label("\n".join(f"{c['path']} — entry {c['entry']}: {c['blocked']}" for c in blocked)))
-                rows.append(exp)
+            if group["candidates"]:
+                self._comparison(rows,group)
         if self.search["errors"]:
             exp=Gtk.Expander(label=f"{len(self.search['errors'])} search issue(s)")
             exp.set_child(self._label("\n".join(self.search["errors"])))
@@ -278,6 +280,42 @@ class RepairWizard:
         dialog.connect("response",response)
         dialog.present()
 
+    def _comparison(self, rows, group):
+        candidates=group["candidates"]
+        blocked=sum(bool(c["blocked"]) for c in candidates)
+        exp=Gtk.Expander(label=f"Compare {len(candidates)} candidate(s) · {blocked} excluded (diagnostic)")
+        box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+        box.append(self._label("Positional counts only; recoverable positions are not proven alignment. "
+                               "Equivalent readable observations are not independent evidence. "
+                               "Excluded rows cannot be selected."))
+        sort=Gtk.DropDown.new_from_strings(["Recommended order","Fewest flagged records",
+                                             "Most recoverable positions","Most matching readable records"])
+        box.append(sort)
+        view=self.window._make_text_view("")
+        scroller=Gtk.ScrolledWindow(min_content_height=180,max_content_height=300,
+                                    propagate_natural_height=True)
+        scroller.set_child(view)
+        box.append(scroller)
+        def update(*_):
+            keys=(None,lambda c:(c["donor_flagged"],-c["matched"]),
+                  lambda c:(-len(c["recoverable_positions"]),c["mismatched"]),
+                  lambda c:(-c["matched"],c["mismatched"]))
+            key=keys[sort.get_selected()]
+            ordered=sorted(candidates,key=key) if key else candidates
+            lines=["Flags  Match / readable  Diff  Fill  Lose  Same layout  Obs.  Assessment / source"]
+            for c in ordered:
+                lines.append(f"{c['donor_flagged']:5}  {c['matched']:6}/{c['target_readable']:<8} "
+                             f"{c['mismatched']:5} {len(c['recoverable_positions']):5} "
+                             f"{len(c['lost_readable_positions']):5} "
+                             f"{str(c['same_lengths'] and c['matching_hdr2']):>11} "
+                             f"{c['equivalent_observations']:5}  "
+                             f"{c['blocked'] or c['rank']} — {c['path']} (entry {c['entry']})")
+            view.get_buffer().set_text("\n".join(lines))
+        sort.connect("notify::selected",update)
+        update()
+        exp.set_child(box)
+        rows.append(exp)
+
     def preview(self):
         title=("Repair selected file — 2 of 2 · Review and save" if self.focused_entry is not None
                else "Repair Tape — 3 of 3 · Review and save")
@@ -304,9 +342,10 @@ class RepairWizard:
             ordinal=item["entry"]
             if ordinal in actions:
                 action=actions[ordinal]
-                status="replacement"
-                detail=f"Replace {item['name']} from {action['donor_path']} — entry {action['donor_entry']} ({action['evidence']['rank']})"
-                cls="tape-map-replacement"
+                evidence=action["evidence"]
+                status=("improved; flagged" if evidence["donor_flagged"] else "replacement")
+                detail=f"Replace {item['name']} from {action['donor_path']} — entry {action['donor_entry']} ({evidence['rank']}); {evidence['target_flagged']} → {evidence['donor_flagged']} flagged data records"
+                cls="tape-map-warning" if evidence["donor_flagged"] else "tape-map-replacement"
             elif ordinal in retained:
                 status="unresolved"
                 detail=item["summary"]+" — retained; issue not resolved"

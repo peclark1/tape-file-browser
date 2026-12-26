@@ -378,6 +378,37 @@ class GTKNavigationTests(unittest.TestCase):
             self.assertEqual(set(win._repair_wizard.target_checks),{1,2})
             win._repair_wizard.dialog.response(self.Gtk.ResponseType.CANCEL)
 
+    def test_progressive_repair_explicit_consent_and_remaining_flags(self):
+        from tape_library import LibrarySettings, TapeLibrary
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            base,donor=root/"base.tap",root/"donor.tap"
+            data=(b"aaa",b"bbb",b"ccc",b"ddd")
+            write(base,labeled("COBOL",data=data),error={(1,1),(1,2)})
+            write(donor,labeled("COBOL",data=data),error=(1,2))
+            win=self.module.TapeBrowserWindow(self.app)
+            self.addCleanup(win.destroy)
+            win.library_settings=LibrarySettings()
+            win.tape_library=TapeLibrary(root/"cache.sqlite3")
+            win.open_images=[self.module.OpenImageState(open_tape_image(str(p))) for p in (base,donor)]
+            win._rebuild_image_rows()
+            win.image_list.select_row(win.image_list.get_row_at_index(0))
+            win.catalog_button.set_active(True)
+            win._run_ibm_operation=lambda message,work,complete:complete(work())
+            win.lookup_action("ibm-repair").activate(None)
+            wizard=win._repair_wizard
+            picker,eligible=wizard.donor_pickers[1]
+            self.assertEqual(eligible[0]["strategy"],"improved replacement")
+            picker.set_selected(1)
+            self.assertIn("2 → 1",wizard.donor_details[1].get_text())
+            self.assertFalse(wizard.dialog.get_widget_for_response(self.Gtk.ResponseType.ACCEPT).get_sensitive())
+            wizard.review_check.set_active(True)
+            wizard.dialog.response(self.Gtk.ResponseType.ACCEPT)
+            self.assertEqual(wizard.review["repair"]["predicted_remaining_flagged_records"],1)
+            self.assertTrue(wizard.unresolved_check.get_visible())
+            self.assertFalse(wizard.dialog.get_widget_for_response(self.Gtk.ResponseType.ACCEPT).get_sensitive())
+            wizard.dialog.response(self.Gtk.ResponseType.CANCEL)
+
 
 if __name__ == "__main__":
     unittest.main()

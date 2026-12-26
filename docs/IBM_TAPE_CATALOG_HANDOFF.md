@@ -382,3 +382,24 @@ damage elsewhere. Joined rows are not eligible for single-file repair.
 Regression exercises selected ordinal != IBM sequence, invalid donor hiding,
 preview/back, blocked target, and unchanged toolbar entry. No format claims
 or archival image changes. Next: desktop validation and product aggregation.
+
+## Progressive whole-file repair — 2026-12-25
+
+Successor `feature/ibm-progressive-repair` on PR #62. G1749 G11 user
+test: 45 images compared; QFILEIML strong 180/180 readable, QFILEMCD and
+QFILEIN all 44 candidates blocked (flags, HDR2, boundaries or volume/gaps).
+Introduce progressive replacement in Guided Repair only, using strict equal
+record layout and matching readable anchors, no readable conflicts or newly
+flagged positions, complete section count/boundaries and strictly reduced
+flags. Writer independently revalidates, preserves donor error flags,
+predicts remaining flags, and records strategy/evidence/provenance. No change
+to clean-only default builder; explicit review and unresolved consent.
+Diagnostic source comparison sorted by flags, recoverable positions or
+matching readable records; shows losses, HDR2/length agreement, and groups
+equivalent readable observations (not independent capture count). Unit
+fixture demonstrates strict improvement, complementary/wrong-length/conflicting
+donors blocked, consent, preserved output flags and default writer restriction.
+GTK regression checks focused workflow, partial donor consent and preview.
+Real G1749/G1750 collection not locally available; desktop test needed.
+Next: safe record-level reconstruction from complementary captures with
+per-record provenance and alignment/conflict safeguards; multi-file UI.

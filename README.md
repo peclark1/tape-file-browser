@@ -1186,7 +1186,21 @@ search. Starting a new search clears prior donor choices. A cached search
 checks path scope and file signatures; newly added or modified images are
 not discovered until the index is refreshed or they are explicitly opened.
 
-This first wizard replaces complete independently bounded IBM data files;
+Guided Repair supports **improved replacement** when an independently bounded
+donor still contains flagged data. It must have matching HDR2, complete
+boundaries/counts, identical record counts and lengths, at least one matching
+readable anchor, no conflicting readable records, and strictly fewer flagged
+records without sacrificing any readable base record. Remaining donor flags
+are preserved in the output, counted in the preview, and require review and
+unresolved-damage acknowledgment. The general Tape Builder remains clean-only.
+The expandable diagnostic comparison can sort by flagged records, recoverable
+positions, or readable matches, and reports lost readable positions and
+equivalent readable observations (not proof of independent captures).
+Excluded rows are diagnostic only, including complementary donors that would
+lose readable base records if substituted wholesale. Record positions are
+one-based and positional evidence is not a proven alignment.
+
+The wizard replaces complete independently bounded IBM data files;
 it cannot repair an unbounded label chain, rebuild a spanning multi-volume
 file, reconcile individual missing records, or convert software releases.
 It is not a proof that an OS/400 restore will succeed.

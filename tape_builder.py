@@ -46,7 +46,7 @@ def _label(item, kind):
     return next(label for label in item.labels if label.kind == kind)
 
 
-def _slot(image, cat, item, *, donor):
+def _slot(image, cat, item, *, donor, allow_flagged=False):
     allowed = {"Trailer block count differs from observed records or is invalid"}
     if (item.trailer_kind != "EOF1" or item.data_index is None
             or item.trailer_index is None or item.label_errors
@@ -68,7 +68,7 @@ def _slot(image, cat, item, *, donor):
                 or previous.sequence is None or item.sequence != previous.sequence + 1
                 or previous.trailer_index + 1 != item.header_index):
             raise ValueError(f"{item.name}: possible multi-volume continuation")
-    if donor and (item.error_records or not item.observed_records):
+    if donor and ((item.error_records and not allow_flagged) or not item.observed_records):
         raise ValueError(f"{item.name}: donor must contain unflagged data")
     if any(not 0 < r.length <= min(SIMH_MAX_RECORD, item.block_length)
            for r in image.files[item.data_index].records):
@@ -98,20 +98,38 @@ def check_target(base, cat, target):
     _slot(base, cat, target, donor=False)
 
 
-def check_replacement(base, cat, target, image, donor_cat, donor):
+def check_replacement(base, cat, target, image, donor_cat, donor, *, allow_progressive=False, evidence=None):
     """Shared structural eligibility; no payload compatibility claim."""
     check_source(image, donor_cat)
     check_target(base, cat, target)
-    _slot(image, donor_cat, donor, donor=True)
+    _slot(image, donor_cat, donor, donor=True, allow_flagged=allow_progressive)
     if target.name != donor.name:
         raise ValueError(f"{target.name}: donor filename differs")
     if _label(target, "HDR2").text[4:] != _label(donor, "HDR2").text[4:]:
         raise ValueError(f"{target.name}: HDR2 attributes differ")
     if donor.observed_records > 999999:
         raise ValueError("Donor block count cannot fit EOF1")
+    if not donor.error_records:
+        return "complete replacement"
+    # Progressive whole-file repair is deliberately a strict superset:
+    # no readable base record may be lost or changed. A complementary
+    # donor belongs in a future record-level reconstruction, not here.
+    if evidence is None:
+        from tape_library import _evidence, _record_hashes
+        evidence = _evidence(base,target,_record_hashes(base,target),image,donor)
+    if target.status != "complete section" or donor.status != "complete section":
+        raise ValueError("Progressive replacement requires complete section boundaries and counts")
+    if (not evidence["same_lengths"] or not evidence["matching_hdr2"]
+            or evidence["mismatched"] or not evidence["matched"]):
+        raise ValueError("Progressive replacement requires aligned equal-length records and matching readable anchors")
+    if evidence["lost_readable_positions"]:
+        raise ValueError("Partial donor would lose readable base records; record reconstruction only")
+    if donor.error_records >= target.error_records or not evidence["recoverable_positions"]:
+        raise ValueError("Partial donor does not reduce flagged records")
+    return "improved replacement"
 
 
-def _prepare(base_path, replacements):
+def _prepare(base_path, replacements, *, allow_progressive=False):
     base_id, base, cat = _source(base_path)
     check_base(base, cat)
     if not replacements:
@@ -130,9 +148,13 @@ def _prepare(base_path, replacements):
         donor = _entry(donor_cat, donor_entry)
         if identity == base_id and ordinal == donor_entry:
             raise ValueError("Cannot replace an entry with itself")
-        check_replacement(base, cat, target, image, donor_cat, donor)
-        changes.append({"target": _description(target), "donor": _description(donor),
-                        "source": identity})
+        strategy = check_replacement(base, cat, target, image, donor_cat, donor,
+                                     allow_progressive=allow_progressive)
+        change = {"target": _description(target), "donor": _description(donor),
+                  "source": identity}
+        if allow_progressive:
+            change["strategy"] = strategy
+        changes.append(change)
         jobs[target.data_index] = (image, donor)
         jobs[target.trailer_index] = (base, target, donor.observed_records)
     for identity, _, _ in sources.values():
@@ -141,12 +163,14 @@ def _prepare(base_path, replacements):
     plan = {"schema_version": 1, "base": base_id, "replacements": changes,
             "base_records": base.total_records, "base_flagged_records": base.total_errors,
             "base_tape_marks": base.tape_mark_count, "warning": WARNING}
+    if allow_progressive:
+        plan["allow_progressive"] = True
     return plan, base, jobs, sources
 
 
-def plan_tape(base_path, replacements):
+def plan_tape(base_path, replacements, *, allow_progressive=False):
     """Read-only preview; ordinals are catalog entries (not IBM sequence)."""
-    return _prepare(base_path, replacements)[0]
+    return _prepare(base_path, replacements, allow_progressive=allow_progressive)[0]
 
 
 def _events(base, jobs):
@@ -189,7 +213,8 @@ def build_tape(plan, output_path, *, repair_context=None):
     try:
         requests = [(c["target"]["entry"], c["source"]["path"], c["donor"]["entry"])
                     for c in plan["replacements"]]
-        current, base, jobs, sources = _prepare(plan["base"]["path"], requests)
+        current, base, jobs, sources = _prepare(plan["base"]["path"], requests,
+                                                allow_progressive=plan.get("allow_progressive") is True)
     except (KeyError, TypeError, IndexError) as exc:
         raise ValueError("Invalid builder plan") from exc
     if current != plan:
