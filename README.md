@@ -1204,3 +1204,39 @@ The wizard replaces complete independently bounded IBM data files;
 it cannot repair an unbounded label chain, rebuild a spanning multi-volume
 file, reconcile individual missing records, or convert software releases.
 It is not a proof that an OS/400 restore will succeed.
+
+### Tape revision inventory
+
+Choose **Revisions…** in the header. Enter a case-insensitive filename/path
+substring such as G1749 (separate search for G1750), optionally compare to the
+active image, and click Compare. The existing configured index is queried
+without walking directories; open images are also included. A blank query
+can be expensive because every selected image is read and SHA-256 hashed.
+Stale index entries are reported; refresh or explicitly open them first.
+
+The sortable inventory shows volume label, observed files/records, flagged
+records, structural warnings, exact byte-identical copies, paired positional
+fill/loss counts, local classification and recorded test status. Select a row
+to see file-level counts, readable matches/conflicts, potentially recoverable
+and lost records, missing baseline slots, and available builder-sidecar
+lineage (only if the sidecar output SHA-256 matches). Choose **Compare against
+selected** to change the baseline, or **Open selected read-only** to browse it.
+File comparisons require matching single unflagged volume IDs and unique
+matching IBM filename/sequence/section slots. Fill/loss summaries additionally
+require matching record lengths/count/HDR2, matching readable anchors and no
+readable conflict or structural/gap warning. These are positional observations,
+not independently validated reconstruction, release identity or restorability.
+
+Set a classification, test result, family/release note and free-text recovery
+note, then click **Save annotation**. Notes are local and keyed by exact image
+SHA-256, so identical copies and renamed files share annotations; changed
+images do not inherit them. Notes are stored in
+`$XDG_CONFIG_HOME/tape-file-browser/revision-notes.sqlite3` (normally
+`~/.config/tape-file-browser/revision-notes.sqlite3`), separate from the
+rebuildable search index. Back up that file if the notes matter.
+
+This tool does not declare a best copy automatically, move, delete, or
+recommend removing images. A smaller or different image with zero flags may
+be less useful; a more damaged image may retain complementary readable
+records. Review structural counts, file-level evidence and restore results
+before deciding what to archive.

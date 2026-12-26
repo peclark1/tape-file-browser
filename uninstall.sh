@@ -14,6 +14,8 @@ PREFERENCES_MODULE_PATH="${HOME}/.local/bin/tape_preferences.py"
 TAPE_LIBRARY_MODULE_PATH="${HOME}/.local/bin/tape_library.py"
 TAPE_REPAIR_MODULE_PATH="${HOME}/.local/bin/tape_repair.py"
 TAPE_REPAIR_GUI_MODULE_PATH="${HOME}/.local/bin/tape_repair_gui.py"
+TAPE_REVISIONS_MODULE_PATH="${HOME}/.local/bin/tape_revisions.py"
+TAPE_REVISIONS_GUI_MODULE_PATH="${HOME}/.local/bin/tape_revisions_gui.py"
 MAPPINGS_DATA_PATH="${HOME}/.local/bin/ibm_file_mappings.json"
 DASD_MODULE_PATH="${HOME}/.local/bin/as400_dasd.py"
 GUIDED_MODULE_PATH="${HOME}/.local/bin/as400_5250.py"
@@ -62,6 +64,8 @@ rm -f \
     "${PREFERENCES_MODULE_PATH}" \
     "${TAPE_LIBRARY_MODULE_PATH}" \
     "${TAPE_REPAIR_MODULE_PATH}" \
+    "${TAPE_REVISIONS_MODULE_PATH}" \
+    "${TAPE_REVISIONS_GUI_MODULE_PATH}" \
     "${TAPE_REPAIR_GUI_MODULE_PATH}" \
     "${MAPPINGS_DATA_PATH}" \
     "${DASD_MODULE_PATH}" \

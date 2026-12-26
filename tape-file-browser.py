@@ -34,6 +34,8 @@ from tape_builder import plan_tape, build_tape
 from tape_preferences import FileDialogPreferences, FileNameMappings
 from tape_library import LibrarySettings, SearchRoot, TapeLibrary, evaluate_donors, signature
 from tape_repair_gui import RepairWizard
+from tape_revisions import RevisionNotes
+from tape_revisions_gui import RevisionBrowser
 from tape_payload import PayloadStream, prepare_viewer_copy, viewer_argv, search_bytes
 
 APP_ID = "com.peclark.TapeFileBrowser"
@@ -69,6 +71,7 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.file_preferences = FileDialogPreferences()
         self.filename_mappings = FileNameMappings()
         self.tape_library = TapeLibrary()
+        self.revision_notes = RevisionNotes()
         self.library_config_error = None
         try:
             self.library_settings = LibrarySettings.load()
@@ -132,6 +135,10 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
         self.library_button.set_tooltip_text("Configure donor search directories and refresh the local index")
         self.library_button.connect("clicked", self.on_tape_library)
         header.pack_start(self.library_button)
+        self.revisions_button = Gtk.Button(label="Revisions…")
+        self.revisions_button.set_tooltip_text("Compare recovered tape versions and track restore-test notes")
+        self.revisions_button.connect("clicked", self.on_revisions)
+        header.pack_start(self.revisions_button)
         self.repair_button = Gtk.Button(label="Repair…")
         self.repair_button.set_tooltip_text("Guided repair wizard — create a new tape using donors")
         self.repair_button.connect("clicked", self.on_repair_tape)
@@ -1615,6 +1622,10 @@ class TapeBrowserWindow(Gtk.ApplicationWindow):
                                     lambda: prepare_viewer_copy(stream,name,representation),launch)
         dlg.connect("response",respond)
         dlg.present()
+
+    def on_revisions(self, _button):
+        self._revision_browser=RevisionBrowser(self)
+        self._revision_browser.start()
 
     def on_tape_library(self, _button):
         dialog = Gtk.Dialog(title="Tape Library — donor search directories", transient_for=self, modal=True)

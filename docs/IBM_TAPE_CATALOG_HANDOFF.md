@@ -411,3 +411,25 @@ checkbox being created but never attached to dialog; fixed on same branch
 above plan details. GTK regression now verifies attachment and toggling
 actually enables/disables Save and invokes save with consent. No writer
 guard relaxed. User to retry actual output and restore test.
+
+## Revision inventory — 2026-12-25
+
+Successor `feature/ibm-revision-inventory` from progressive repair PR #63
+(save-checkbox fix f89380d). User wants curate multiple G1749/G1750 recovery
+versions and later construct V1R1 base images with selected V1R1M2 LPPs.
+New Revisions header workflow filters configured cached index and open images,
+reopens/hashes matched paths read-only, shows volume, counts, flags, structure,
+exact image copies, comparison to user-selected baseline, file-level
+readable conflicts and complementary/lost positions, and content-keyed user
+classifications/test results/family/notes stored in separate config SQLite.
+Matching single VOL1 and unambiguous name/seq/section slots only; fill/loss
+requires matching counts/lengths/HDR2 and readable anchors without conflicts,
+structural/gap warnings. Same volume is not proof of same captured data.
+Builder lineage only shown from matching output digest sidecar, not verified
+history. No automatic ranking of best working tape, pruning or filesystem moves.
+Synthetic tests include complementary damaged copies, shorter clean file,
+byte-identical copies, stale cached path, release note persistence across rename,
+different volume and malformed input. GTK workflow tests search and save
+annotation; installer updated. Real collection remains on user's host.
+Next user test G1749 and G1750 individually; then record-level reconstruction,
+multi-file selection, LPP grouping/compatibility research and hybrid tape wizard.
