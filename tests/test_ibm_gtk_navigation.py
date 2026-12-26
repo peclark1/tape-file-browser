@@ -419,6 +419,39 @@ class GTKNavigationTests(unittest.TestCase):
             wizard.dialog.response(self.Gtk.ResponseType.ACCEPT)
             self.assertEqual(consent,[True])
 
+    def test_revision_inventory_search_and_save_annotation(self):
+        from tape_library import LibrarySettings, SearchRoot, TapeLibrary
+        from tape_revisions import RevisionNotes
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            base,donor=root/"G1749-base.tap",root/"G1749-donor.tap"
+            write(base,labeled("TEST"),error=(1,0))
+            write(donor,labeled("TEST"))
+            win=self.module.TapeBrowserWindow(self.app)
+            self.addCleanup(win.destroy)
+            win.library_settings=LibrarySettings((SearchRoot(str(root)),),False)
+            win.tape_library=TapeLibrary(root/"cache.sqlite3")
+            win.tape_library.refresh(win.library_settings.roots)
+            win.revision_notes=RevisionNotes(root/"notes.sqlite3")
+            win.open_images=[self.module.OpenImageState(open_tape_image(str(base)))]
+            win._rebuild_image_rows()
+            win.image_list.select_row(win.image_list.get_row_at_index(0))
+            win._run_ibm_operation=lambda message,work,complete:complete(work())
+            win.revisions_button.emit("clicked")
+            browser=win._revision_browser
+            browser.query.set_text("G1749")
+            browser.dialog.response(self.Gtk.ResponseType.ACCEPT)
+            self.assertEqual(len(browser.rows),2)
+            self.assertEqual(browser.report["baseline"],str(base))
+            browser.selection.set_selected(0)
+            self.assertEqual(browser.rows[0]["path"],str(donor))
+            browser.classification.set_selected(3)
+            browser.test_status.set_selected(1)
+            browser.note.set_text("Tested image")
+            browser.save_note.emit("clicked")
+            self.assertEqual(win.revision_notes.get(browser.rows[0]["sha256"])["test"],"IPL passed")
+            browser.dialog.response(self.Gtk.ResponseType.CLOSE)
+
 
 if __name__ == "__main__":
     unittest.main()

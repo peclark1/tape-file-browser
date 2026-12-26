@@ -182,6 +182,28 @@ class TapeLibrary:
                 result[name].append((path, ordinal))
         return result
 
+    def indexed_paths(self, roots, query=""):
+        """Use the existing index, not directory traversal. Report stale matches."""
+        if not self.path.exists():
+            return [], []
+        scope=[(Path(r.path).resolve(),r.recursive) for r in roots]
+        with self._connect() as db:
+            rows=db.execute("SELECT path,signature FROM images ORDER BY path").fetchall()
+        db.close()
+        paths,errors=[],[]
+        for path,stamp in rows:
+            p=Path(path)
+            if query.casefold() not in path.casefold() or not any(
+                    p.parent == root or (recursive and root in p.parents) for root,recursive in scope):
+                continue
+            try:
+                if p.is_symlink() or signature(path)!=stamp:
+                    raise ValueError("Index entry changed; refresh index or open explicitly")
+                paths.append(path)
+            except (OSError,ValueError) as exc:
+                errors.append(f"{path}: {exc}")
+        return paths,errors
+
     def find(self, name):
         return self.find_many([name])[name]
 
