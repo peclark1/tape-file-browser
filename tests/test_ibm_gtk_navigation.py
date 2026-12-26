@@ -406,8 +406,18 @@ class GTKNavigationTests(unittest.TestCase):
             wizard.dialog.response(self.Gtk.ResponseType.ACCEPT)
             self.assertEqual(wizard.review["repair"]["predicted_remaining_flagged_records"],1)
             self.assertTrue(wizard.unresolved_check.get_visible())
-            self.assertFalse(wizard.dialog.get_widget_for_response(self.Gtk.ResponseType.ACCEPT).get_sensitive())
-            wizard.dialog.response(self.Gtk.ResponseType.CANCEL)
+            self.assertIs(wizard.unresolved_check.get_parent(),wizard.dialog.get_content_area())
+            save_button=wizard.dialog.get_widget_for_response(self.Gtk.ResponseType.ACCEPT)
+            self.assertFalse(save_button.get_sensitive())
+            wizard.unresolved_check.set_active(True)
+            self.assertTrue(save_button.get_sensitive())
+            wizard.unresolved_check.set_active(False)
+            self.assertFalse(save_button.get_sensitive())
+            wizard.unresolved_check.set_active(True)
+            consent=[]
+            wizard.save=lambda acknowledged:consent.append(acknowledged)
+            wizard.dialog.response(self.Gtk.ResponseType.ACCEPT)
+            self.assertEqual(consent,[True])
 
 
 if __name__ == "__main__":

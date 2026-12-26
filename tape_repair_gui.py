@@ -362,10 +362,11 @@ class RepairWizard:
             flow.append(button)
         scroll=Gtk.ScrolledWindow(vexpand=True,hexpand=True)
         scroll.set_child(self.window._make_text_view(json.dumps(self.review,indent=2)))
-        content.append(scroll)
         self.unresolved_check=Gtk.CheckButton(label="I understand unresolved damage remains and wish to write an experimental derivative")
         needed=bool(remaining or unresolved)
         self.unresolved_check.set_visible(needed)
+        content.append(self.unresolved_check)
+        content.append(scroll)
         next_button.set_sensitive(not needed)
         self.unresolved_check.connect("toggled",lambda c:next_button.set_sensitive(not needed or c.get_active()))
         def response(dlg,choice):

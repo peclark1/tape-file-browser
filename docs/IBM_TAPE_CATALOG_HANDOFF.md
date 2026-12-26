@@ -403,3 +403,11 @@ GTK regression checks focused workflow, partial donor consent and preview.
 Real G1749/G1750 collection not locally available; desktop test needed.
 Next: safe record-level reconstruction from complementary captures with
 per-record provenance and alignment/conflict safeguards; multi-file UI.
+
+PR #63 desktop G1749 G11 test identified 2 replacements (QFILEIML complete,
+QFILEMCD improved), 1 retained suspect QFILEIN, and 10 predicted residual
+flags versus 26 original. Preview Save disabled due to acknowledgment
+checkbox being created but never attached to dialog; fixed on same branch
+above plan details. GTK regression now verifies attachment and toggling
+actually enables/disables Save and invokes save with consent. No writer
+guard relaxed. User to retry actual output and restore test.
