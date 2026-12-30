@@ -258,6 +258,18 @@ The member parser is independently validated against a real QGPL/QCLSRC member n
 
 Generic physical-file records are now working as well. The QDDS primary segment exposes the entry count and a cross-version fixed-entry length used by both the B10 and V2R3 images. The browser can therefore enumerate raw RRNs for non-source members and, when the MI 19/51 format object is available, decode fields. A real B10 `STAREC` format recovers `STASTAT` fields such as `STCOD`, `STNAME`, `MTD`, `YTD`, and `LYR`; the surviving records decode Missouri, Kansas, and "STATES OTHER THAN MISSOURI OR KANSAS" with their numeric statistics.
 
+### F04 MULIC recovery — verified disk-to-tape-to-disk research
+
+A December 2026 experiment recovered an installed 512-byte VPD header and
+64 KiB control-store payload from an archival F04 load-source image and
+built a standard-labeled SIMH MULIC tape. Solstice's V2R3 Restore LIC accepted
+the explicitly labeled compatibility variant; the newly installed load-source
+disk reproduced all 66,048 payload bytes at the original sector locations,
+with zero differences. See [F04 MULIC recovery and round-trip evidence](docs/F04_MULIC_RECOVERY.md)
+for the layout, tape framing, checksums, limitations and planned export workflow.
+This is research evidence, not an implemented generic export command or a
+physical-hardware validation; no IBM binaries are included.
+
 ### IBM AS/400 object-type catalog
 
 The DASD browser now recognizes **268 IBM-documented MI type/subtype
