@@ -4,6 +4,30 @@
 
 **Status checked:** October 10, 2026 (US Central), against GitHub PR details. Verify live status before acting.
 
+## P03 MULIC recovery — December 30, 2026
+
+Follow-up to [PR #66](https://github.com/peclark1/tape-file-browser/pull/66),
+branch `feature/standalone-mulic-extractor`. Version 0.1.2 correctly rejected
+Patrik's P03-sourced ID 6 disk because SID 0x8800 has 256 tagged pages, not
+the 128 expected by the 64 KiB original header. Direct page inspection
+proved the additional 128 data pages all zero. Version 0.1.3 allows a
+larger contiguous allocation only after verifying every extra page zero;
+reports allocation and payload independently; accepts the exact observed
+`00E` model-like spelling alongside previously supported forms. It rejects
+nonzero trailing control-store pages, short extents and unknown identifiers.
+
+P03 VPD: 2031/00E, load ID 84800015, timestamp 1994-01-03 13:37:22, VPD
+and body at the same LBAs as F04/P02. Distinct body (5129/8192 words equal
+F04); header and body preserved unchanged. The generated
+`QFILEMCD.2031.00E` reel passed independent Tape File Browser read-back and
+all 66,048 bytes match the recovered source payload. **23 focused tests
+passed** and all three real specimen reference payload hashes matched.
+See [MULIC extractor research and usage](MULIC_EXTRACTOR.md) for counts,
+SHA-256, hardware-identification caveats and reproducible commands.
+Physical restore of this tape remains untested; wait for Patrik's physical
+results and original reel/VPD evidence. GUI work still deferred. No firmware
+or source disk/tape images committed; review PR #66 and CI before merging.
+
 ## Standalone MULIC recovery milestone — December 30, 2026
 
 [PR #66](https://github.com/peclark1/tape-file-browser/pull/66) (implementation commit `0c51a804`, later handoff-only update) on branch `feature/standalone-mulic-extractor` is a successor to the open

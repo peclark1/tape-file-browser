@@ -59,6 +59,37 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(result.file_id, "QFILEMCD.2534.P02")
         self.assertEqual(verify_tape(make_tape(result), result), [512, 24576, 8192])
 
+    def test_p03_style_zero_allocation(self):
+        disk, header, body, *_ = fixture(model="00E")
+        for lba in range(256, 384):
+            disk[lba*SECTOR:lba*SECTOR+4] = b"\0\0\x88\0"
+        result = recover(disk)
+        self.assertEqual(result.file_id, "QFILEMCD.2534.00E")  # synthetic feature
+        self.assertEqual((result.header, result.body), (header, body))
+        self.assertEqual(result.report()["control_store_allocated_sectors"], 256)
+        self.assertEqual(result.report()["control_store_zero_padding_sectors"], 128)
+        self.assertEqual(result.report()["body_last_lba"], 255)
+        self.assertEqual(result.report()["control_store_allocated_last_lba"], 383)
+        self.assertEqual(verify_tape(make_tape(result), result), [512, 24576, 24576, 16384])
+
+    def test_nonzero_extra_control_sector_rejected(self):
+        disk, *_ = fixture()
+        disk[256*SECTOR:256*SECTOR+4] = b"\0\0\x88\0"
+        disk[256*SECTOR+9] = 1
+        with self.assertRaisesRegex(RecoveryError, "Nonzero control-store allocation"):
+            recover(disk)
+
+    def test_short_control_extent_rejected(self):
+        disk, *_ = fixture()
+        disk[255*SECTOR:256*SECTOR] = bytes(SECTOR)
+        with self.assertRaisesRegex(RecoveryError, "shorter than VPD"):
+            recover(disk)
+
+    def test_unknown_model_identifier_rejected(self):
+        disk, *_ = fixture(model="00X")
+        with self.assertRaisesRegex(RecoveryError, "Unrecognized embedded feature/model"):
+            recover(disk)
+
     def test_zero_tail_padding(self):
         disk, header, body, *_ = fixture()
         disk.extend(bytes(SECTOR * 10))

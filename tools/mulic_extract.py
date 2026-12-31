@@ -18,7 +18,7 @@ from pathlib import Path
 SECTOR, PAGE = 520, 512
 INSTALL, CONTROL, DIRECTORY = 0x8A00, 0x8800, 0x0900
 BLOCK = 0x6000
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 
 
 class RecoveryError(ValueError):
@@ -74,6 +74,7 @@ class Candidate:
     body: bytes
     physical_sectors: int
     declared_end: int
+    control_allocated_sectors: int
 
     @property
     def file_id(self):
@@ -89,6 +90,9 @@ class Candidate:
             "directory_lba": self.directory_lba, "install_lba": self.install_lba,
             "header_lba": self.header_lba, "body_lba": self.body_lba,
             "body_last_lba": self.body_lba + len(self.body) // PAGE - 1,
+            "control_store_allocated_sectors": self.control_allocated_sectors,
+            "control_store_allocated_last_lba": self.body_lba + self.control_allocated_sectors - 1,
+            "control_store_zero_padding_sectors": self.control_allocated_sectors - len(self.body) // PAGE,
             "header_bytes": len(self.header), "body_bytes": len(self.body),
             "header_sha256": sha(self.header), "body_sha256": sha(self.body),
             "payload_sha256": sha(self.header + self.body),
@@ -153,19 +157,28 @@ def recover(image):
     require(total == PAGE + body_len, "VPD lengths disagree")
     require(body_len in (0x8000, 0x10000),
             f"Unsupported control-store size {body_len}; research required (not exported)")
-    require(cruns[0][1] * PAGE == body_len, "Control-store extent length differs from VPD")
+    allocated_sectors = cruns[0][1]
+    body_sectors = body_len // PAGE
+    require(allocated_sectors >= body_sectors,
+            f"Control-store extent shorter than VPD: {allocated_sectors * PAGE} < {body_len} bytes")
+    # The P03-sourced image has a 128 KiB tagged allocation with a 64 KiB
+    # VPD-declared payload. Accept extra pages ONLY when every data byte is zero.
+    # Do not discard nonzero data or infer payload length from trailing zeros.
+    for lba in range(control + body_sectors, control + allocated_sectors):
+        require(not any(read_page(image, lba, CONTROL)),
+                f"Nonzero control-store allocation beyond VPD-declared payload at LBA {lba}")
     feature = header[0xd8:0xdc].decode("cp037")
     model = header[0xdd:0xe0].decode("cp037")
     require(re.fullmatch(r"[0-9A-F]{4}", feature) and
-            re.fullmatch(r"[A-Z][0-9]{2}", model) and header[0xdc] == 0,
+            (re.fullmatch(r"[A-Z][0-9]{2}", model) or model == "00E") and header[0xdc] == 0,
             "Unrecognized embedded feature/model layout")
     load_id = header[0x1c:0x20].hex().upper()
     require(load_id not in ("00000000", "FFFFFFFF"), "Invalid control-store load ID")
-    body = b"".join(read_page(image, control + i, CONTROL) for i in range(body_len // PAGE))
+    body = b"".join(read_page(image, control + i, CONTROL) for i in range(body_sectors))
     require(len(set(body)) > 1, "Control store is uniform; no plausible recovered code")
     require(all(any(body[i:i+PAGE]) for i in range(0, len(body), PAGE)),
             "Control store contains an all-zero sector; investigate before export")
-    return Candidate(feature, model, load_id, header_lba, control, directory, install, header, body, n, declared_end)
+    return Candidate(feature, model, load_id, header_lba, control, directory, install, header, body, n, declared_end, allocated_sectors)
 
 
 def label(s):

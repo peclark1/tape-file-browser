@@ -1,4 +1,4 @@
-# AS/400 MULIC Extractor 0.1.2 (experimental)
+# AS/400 MULIC Extractor 0.1.3 (experimental)
 
 Recover installed model-unique licensed internal code from a CISC AS/400
 load-source disk and build a single-file, standard-labeled SIMH tape image.
@@ -45,8 +45,11 @@ missing bytes; share the error and disk format information for investigation.
   independently scan for matching aligned physical sector tags.
 - Require a single contiguous extent for each, matching its directory pointer.
 - Locate a unique VPD header, confirm embedded model/feature, length and load ID.
-- Require 32 KiB or 64 KiB complete contiguous body; reject uniform payload,
-  zero-filled individual data sectors, conflicting tags and ambiguous headers.
+- Require 32 KiB or 64 KiB complete contiguous VPD-declared body; reject uniform
+  payload, zero-filled data pages inside the payload, conflicting tags and
+  ambiguous headers. A longer tagged allocation is accepted only when **every**
+  data byte after the declared body is zero (P03 evidence below). Never trim
+  zeros inside the VPD-declared payload.
 - Report the FF-edge word count (format evidence; not a universal requirement).
 - Copy the complete 512-byte header and body byte for byte. Generate new
   CP037 VOL1/HDR1/HDR2 and EOF1/EOF2 labels, splitting the body into 24 KiB
@@ -58,8 +61,8 @@ The tool supports the layout observed in the F04 source, not all CISC disk
 formats. Reconstructing a full IBM distribution reel (including any original
 initialization files or manufacturing labels) is outside its scope.
 The 32 KiB body path has synthetic unit-test coverage; it is not demonstrated
-on a real disk. The P02-sourced ID 6 archive described below matches this same layout, but
-physical P02 IPL/restore compatibility has not been validated. Other machines
+on a real disk. The P02 and P03 ID 6 archives described below match this same layout, but
+physical IPL/restore compatibility has not been validated. Other machines
 may still use different layouts or VPD fields.
 Passing structural checks is not proof of executable microcode integrity or
 physical hardware compatibility; an actual restore test is still required.
@@ -119,7 +122,67 @@ Run the included synthetic regression suite:
 
     python3 -m unittest discover -s tests -p "test_mulic_extract.py" -v
 
-The 19 focused synthetic tests passed locally. The suite also opens the synthetic generated reel using the independent Tape File Browser parser. It contains no IBM microcode. Its artificial P02 identity does not
+The 23 focused synthetic tests passed locally. The suite also opens the synthetic generated reel using the independent Tape File Browser parser. It contains no IBM microcode. Its artificial P02 identity does not
 imply the real P02 has feature 2534 or that we have tested a physical P02 IPL.
 
 Version 0.1.2 adds explicit regular-file and QCOW2 rejection and repository-parser compatibility testing. The recovery algorithm and generated payload are unchanged from 0.1.1.
+
+### Third real disk — Patrik's P03-sourced SCSI ID 6
+
+Version 0.1.2 rejected this disk because SID 0x8800 occupies **256** contiguous
+520-byte tagged sectors, while the original 512-byte VPD header declares
+65,536 body bytes (128 data pages). Independent inspection of each page found
+exactly 128 populated pages followed by 128 entirely zero data pages. The
+extra pages still carry the same SID: this is allocation padding, not a
+second control-store body, and not a reason to export 128 KiB of microcode.
+
+| Item | Mark F04 | Patrik P02 ID 6 | Patrik P03 ID 6 |
+|---|---|---|---|
+| Embedded feature / model | 2534 / F04 | 2583 / F04 | 2031 / 00E |
+| Load ID | 818000E1 | 818000E1 | 84800015 |
+| Embedded build timestamp | 1991-07-23 07:36:57 | 1992-11-06 00:42:01 | 1994-01-03 13:37:22 |
+| VPD LBA | 148500 | 148500 | 148500 |
+| Body LBA range | 143680–143807 | 143680–143807 | 143680–143807 |
+| Tagged allocation pages | 128 | 128 | 256 |
+| Verified zero suffix pages | 0 | 0 | 128 |
+| VPD-declared body bytes | 65536 | 65536 | 65536 |
+
+The P03 unit descriptor ends at LBA 3,842,048 (exclusive); physical capacity
+is 4,204,913 520-byte sectors. The 362,865 additional physical sectors are
+verified zero independently of the control-store allocation padding.
+All 8192 aligned eight-byte words within the declared 64 KiB body have
+FF edges; 5129 of 8192 match the F04 body at corresponding offsets.
+The P03 body is distinct from the F04/P02 body.
+
+The observed model-like identifier at VPD +0xDD is literal EBCDIC **00E**,
+not the physical chassis designation P03. This exact additional spelling is
+accepted; arbitrary unknown model-like identifiers are still rejected.
+The original feature string is 2031 and load ID is 84800015.
+IBM's later CISC System Builder (REDP0042, section 3.8) also lists 2031 as
+a Model 200 processor feature; this alone does not establish any P03-to-200
+hardware equivalence or prove which tape file name the P03 firmware requests.
+
+The reconstructed candidate uses the original embedded identity
+`QFILEMCD.2031.00E`. Neither its 512-byte VPD nor 65536-byte body was modified.
+The tape contains four data records (512, 24576, 24576, 16384), five labels,
+four tape marks and 66,536 container bytes. Independent Tape File Browser
+read-back verified all payload bytes, the record and tape mark counts, and
+the HDR1 file ID. A physical Restore LIC/IPL test and an original P03 reel
+comparison remain outstanding.
+
+    source  45e980af550b3d8a021d3cfb67f88fc7f0bce5d11e7e5f009a2ca6e90d9cb890
+    header  7fb52e725d69198ac27cbee17b6c4cf304ed83855f37f70426fdfb160e73d359
+    body    967809704876a991af5c475e739102c29e768a1a7b83f1fd1abc23c7f7c36517
+    joined  40abfd7c23f43f00043642169ad8d6fa6b3a4ee642e55766c82c7821c0701d95
+
+Inspect and export using the embedded identifier:
+
+    python3 tools/mulic_extract.py p03-original-install-id6.hda
+    python3 tools/mulic_extract.py p03-original-install-id6.hda --expect-model 00E -o P03-mulic.tap
+
+Use the archival copy, never a live disk. Version 0.1.3 additionally reports
+the allocated last LBA, allocated sector count and verified zero-padding
+sector count separately from the VPD body range. The synthetic suite adds
+positive over-allocation coverage and rejects nonzero extra pages, truncated
+extents and unknown model identifiers. All three real input payload hashes
+match their independently calculated reference values with 0.1.3.
