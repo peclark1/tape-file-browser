@@ -10,6 +10,7 @@ The project separates the tape backend from three user interfaces:
 - **GUI** — `tape-file-browser`, the GTK4 graphical desktop interface
 - **AS/400 DASD core** — `as400_dasd.py`, a read-only parser for raw 520-byte CISC DASD images
 - **AS/400 DASD CLI/TUI** — `as400-dasd`, with scripted commands plus an interactive curses browser
+- **Standalone MULIC extractor** — `tools/mulic_extract.py`, read-only CISC load-source disk to SIMH tape recovery (experimental)
 
 The core, CLI, and TUI do not require GTK or X.
 
@@ -258,17 +259,33 @@ The member parser is independently validated against a real QGPL/QCLSRC member n
 
 Generic physical-file records are now working as well. The QDDS primary segment exposes the entry count and a cross-version fixed-entry length used by both the B10 and V2R3 images. The browser can therefore enumerate raw RRNs for non-source members and, when the MI 19/51 format object is available, decode fields. A real B10 `STAREC` format recovers `STASTAT` fields such as `STCOD`, `STNAME`, `MTD`, `YTD`, and `LYR`; the surviving records decode Missouri, Kansas, and "STATES OTHER THAN MISSOURI OR KANSAS" with their numeric statistics.
 
-### F04 MULIC recovery — verified disk-to-tape-to-disk research
+### Standalone MULIC extraction (experimental)
 
-A December 2026 experiment recovered an installed 512-byte VPD header and
-64 KiB control-store payload from an archival F04 load-source image and
-built a standard-labeled SIMH MULIC tape. Solstice's V2R3 Restore LIC accepted
-the explicitly labeled compatibility variant; the newly installed load-source
-disk reproduced all 66,048 payload bytes at the original sector locations,
-with zero differences. See [F04 MULIC recovery and round-trip evidence](docs/F04_MULIC_RECOVERY.md)
-for the layout, tape framing, checksums, limitations and planned export workflow.
-This is research evidence, not an implemented generic export command or a
-physical-hardware validation; no IBM binaries are included.
+Recover an installed model-unique LIC file from a supported raw 520-byte
+CISC AS/400 load-source disk and generate a standard-labeled SIMH tape.
+The standalone utility requires only Python 3.10+; there is no GTK,
+curses, browser installation or GUI dependency.
+
+```bash
+# Inspect first; never modifies the disk.
+python3 tools/mulic_extract.py /path/to/loadsource.hda
+
+# Export using the embedded model shown during inspection.
+python3 tools/mulic_extract.py /path/to/loadsource.hda --expect-model F04 -o recovered-mulic.tap
+```
+
+See [MULIC extractor usage, safeguards and two-image evidence](docs/MULIC_EXTRACTOR.md).
+Mark's F04 and Patrik's P02-sourced ID 6 image have different VPD headers
+(2534/F04 and 2583/F04 respectively) but identical 64 KiB control-store
+bodies. The earlier F04 compatibility-label reel (2584) completed a Solstice
+V2R3 Restore LIC disk-to-tape-to-disk round trip with all 66,048 source
+payload bytes reproduced exactly; see [round-trip research](docs/F04_MULIC_RECOVERY.md).
+Neither the newly generated identity-label reels nor physical P02 hardware
+have been restore-tested. Embedded code-file identity is not necessarily the
+physical processor feature/model. No IBM binaries are included.
+
+GUI/DASD browser integration is deliberately deferred; the tool is usable
+straight from a checkout or as a copied individual script.
 
 ### IBM AS/400 object-type catalog
 

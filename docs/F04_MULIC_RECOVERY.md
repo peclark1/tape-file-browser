@@ -9,7 +9,7 @@ horizontal control-store microcode from Mark's F04 archival image, constructed
 a minimal standard-labeled SIMH tape, supplied it to an OS/400 V2R3 Restore LIC
 on a blank Solstice F04, and verified every restored byte against the source.
 
-This is a research result, **not yet an automatic browser export feature**.
+This is the original research milestone, now complemented by the [standalone MULIC extractor and second-disk evidence](MULIC_EXTRACTOR.md). It is not a GUI/browser export feature.
 Neither the archival IBM disk images, IBM microcode, nor the reconstructed
 tapes are included in this repository.
 
@@ -170,15 +170,13 @@ without distributing their contents:
 - The F04 SID/LBA mapping and header fields are empirically confirmed
   for the tested disk pair. Do not assume fixed addresses, extents,
   or the same microcode size on other CISC releases/models.
-- A fresh install with a Solstice F04 declaring processor feature 2534
-  and the historical-identity reel should be tested separately.
-- Future browser work should use the unit descriptor and segment
-  directory to locate the extent, corroborate sector tags, validate
-  lengths, detect gaps/ambiguous candidates, show provenance and
-  SHA-256, and export only explicitly verified complete candidates to
-  a *new* tape with read-back verification. Never silently relabel,
-  invent or zero-fill missing microcode. Label aliases must be explicit
-  and separate.
+- A fresh install with an F04 declaring processor identifier 2534 has not been tested: Solstice's runtime rejects that configuration before IPL. The compatibility-label result stands; any change to the emulator's hardware definition needs independent physical VPD or hardware-resource evidence. See the second disk's differing embedded identifier in [the extractor notes](MULIC_EXTRACTOR.md).
+- The standalone extractor now uses the unit descriptor and segment
+  directory, independently corroborates sector tags, validates lengths,
+  rejects gaps and ambiguous candidates, reports provenance and SHA-256,
+  and exports to a new tape with read-back verification. Future browser
+  integration should reuse this code, never silently relabel or fill missing
+  microcode. Label aliases must be explicit and separate.
 - Investigate generalization to other legitimate load-source images;
   keep source data read-only, use synthetic fixtures in CI, and
   preserve a physical-hardware-validation boundary.
