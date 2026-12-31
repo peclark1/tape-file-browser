@@ -6,7 +6,7 @@
 
 ## Standalone MULIC recovery milestone — December 30, 2026
 
-Branch `feature/standalone-mulic-extractor` is a successor to the open
+[PR #66](https://github.com/peclark1/tape-file-browser/pull/66) (implementation commit `0c51a804`, later handoff-only update) on branch `feature/standalone-mulic-extractor` is a successor to the open
 [PR #65](https://github.com/peclark1/tape-file-browser/pull/65)
 (`docs/f04-mulic-roundtrip`, base commit `40c01d5e`); the earlier review
 branch and main are preserved. The user requested a standalone community
@@ -19,7 +19,7 @@ and existing outputs, generates a fresh labeled SIMH tape and re-reads its
 record structure and payload.
 
 **Validation:** 19 focused synthetic tests passed; they are discovered by
-the repository's ordinary unittest CI. Both real sources (archival F04 and
+the repository's ordinary `python3 -m unittest discover -s tests -v` CI. Direct full-suite checkout was blocked by a certificate error; the GitHub Actions run for the successor PR was queued when this handoff was updated. Both real sources (archival F04 and
 P02-sourced ID 6) were extracted using 0.1.2; Tape File Browser independently
 parsed each generated reel, all source payload bytes matched, and whole
 source hashes remained unchanged. Both sources use the same 64 KiB body
