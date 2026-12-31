@@ -275,9 +275,9 @@ python3 tools/mulic_extract.py /path/to/loadsource.hda --expect-model F04 -o rec
 ```
 
 See [MULIC extractor usage, safeguards and three-image evidence](docs/MULIC_EXTRACTOR.md).
-Mark's F04 and Patrik's P02-sourced ID 6 image have different VPD headers
+Mark's F04 and the P02-sourced ID 6 image have different VPD headers
 (2534/F04 and 2583/F04 respectively) but identical 64 KiB control-store
-bodies. Patrik's P03-sourced ID 6 has a different 64 KiB body (2031/00E)
+bodies. The P03-sourced ID 6 has a different 64 KiB body (2031/00E)
 and a 128 KiB tagged allocation with a fully verified zero suffix. The
 extractor copies only the VPD-declared payload. The earlier F04 compatibility-label reel (2584) completed a Solstice
 V2R3 Restore LIC disk-to-tape-to-disk round trip with all 66,048 source

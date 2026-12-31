@@ -8,7 +8,7 @@
 
 Follow-up to [PR #66](https://github.com/peclark1/tape-file-browser/pull/66),
 branch `feature/standalone-mulic-extractor`. Version 0.1.2 correctly rejected
-Patrik's P03-sourced ID 6 disk because SID 0x8800 has 256 tagged pages, not
+the P03-sourced ID 6 disk because SID 0x8800 has 256 tagged pages, not
 the 128 expected by the 64 KiB original header. Direct page inspection
 proved the additional 128 data pages all zero. Version 0.1.3 allows a
 larger contiguous allocation only after verifying every extra page zero;
@@ -24,7 +24,7 @@ all 66,048 bytes match the recovered source payload. **23 focused tests
 passed** and all three real specimen reference payload hashes matched.
 See [MULIC extractor research and usage](MULIC_EXTRACTOR.md) for counts,
 SHA-256, hardware-identification caveats and reproducible commands.
-Physical restore of this tape remains untested; wait for Patrik's physical
+Physical restore of this tape remains untested; wait for physical hardware
 results and original reel/VPD evidence. GUI work still deferred. No firmware
 or source disk/tape images committed; review PR #66 and CI before merging.
 
@@ -56,7 +56,7 @@ The earlier F04 2584 label-only alias passed Solstice Restore LIC with a
 established from embedded identifiers; do not assume these fields alone
 prove a physical processor feature or relabel automatically.
 
-**Next:** await Patrik's P02 restore result and physical VPD/feature evidence;
+**Next:** await the P02 restore result and physical VPD/feature evidence;
 test more independent disk/tape pairs (particularly 32 KiB and other disk
 layouts), then reuse the standalone logic in the browser. The current
 milestone is intentionally not a universal MULIC decoder, physical hardware

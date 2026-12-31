@@ -2,7 +2,7 @@
 
 **Research milestone, 2026-12-30 — PASS (Solstice Restore LIC and exact disk round trip).**
 
-This experiment was prompted by Patrik's question: can a Model-Unique Licensed
+This experiment was prompted by a community recovery question: can a Model-Unique Licensed
 Internal Code (MULIC) installation tape be reconstructed from an existing CISC
 AS/400 load-source disk? We recovered the installed header and candidate
 horizontal control-store microcode from Mark's F04 archival image, constructed
@@ -51,8 +51,8 @@ The header's embedded build timestamp reads 1991-07-23 07:36:57; its
 original 512 bytes are retained, including unclassified fields.
 
 All 8,192 aligned eight-byte words in the 64 KiB candidate body begin and
-end with FF. That pattern also occurs on genuine F10/F20 tapes in Patrik's
-reference collection. At corresponding word positions, the F04 candidate
+end with FF. That pattern also occurs on genuine F10/F20 tapes in a
+reference collection supplied for this research. At corresponding word positions, the F04 candidate
 shares 57.57% of words with F10 and 62.40% with F20. Other reference tape
 bodies (where 64 KiB is available) show B40 50.17%, B50 49.34%, E60/F70
 0% identical aligned words. This is supporting format evidence, not an

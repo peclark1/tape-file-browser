@@ -24,7 +24,7 @@ If the output identifies the expected machine, create a new tape:
 
 On Windows use `py -3` instead of `python3` if appropriate. The --expect-model
 option is optional, but strongly recommended for recovery work. Change F04 to the model actually recorded in the recovered header, which
-may differ from the chassis designation (see Patrik's disk below). If copying the script alone outside this repository, omit the tools/ prefix from the example commands. The generated file identifier is derived from the original
+may differ from the chassis designation (see the P02 disk example below). If copying the script alone outside this repository, omit the tools/ prefix from the example commands. The generated file identifier is derived from the original
 header; no model or feature override is available in this version.
 Use --volume ABC123 if a particular volume serial is needed.
 
@@ -81,7 +81,7 @@ and the following previously verified payload SHA-256 values:
 The new reel has records 512, 24576, 24576, 16384 bytes and a 66536-byte
 SIMH container. Generated tape labels (including volume and date) may differ
 from the earlier experimental reel, so use payload hashes for comparison.
-### Second real disk — Patrik's P02-sourced SCSI ID 6
+### Second real disk — P02-sourced SCSI ID 6
 
 The disk's reported physical capacity is 2,019,430 sectors; the unit descriptor
 ends at LBA 2,015,232 (exclusive). The remaining 4,198 sectors are entirely
@@ -127,7 +127,7 @@ imply the real P02 has feature 2534 or that we have tested a physical P02 IPL.
 
 Version 0.1.2 adds explicit regular-file and QCOW2 rejection and repository-parser compatibility testing. The recovery algorithm and generated payload are unchanged from 0.1.1.
 
-### Third real disk — Patrik's P03-sourced SCSI ID 6
+### Third real disk — P03-sourced SCSI ID 6
 
 Version 0.1.2 rejected this disk because SID 0x8800 occupies **256** contiguous
 520-byte tagged sectors, while the original 512-byte VPD header declares
@@ -136,7 +136,7 @@ exactly 128 populated pages followed by 128 entirely zero data pages. The
 extra pages still carry the same SID: this is allocation padding, not a
 second control-store body, and not a reason to export 128 KiB of microcode.
 
-| Item | Mark F04 | Patrik P02 ID 6 | Patrik P03 ID 6 |
+| Item | Mark F04 | P02 ID 6 | P03 ID 6 |
 |---|---|---|---|
 | Embedded feature / model | 2534 / F04 | 2583 / F04 | 2031 / 00E |
 | Load ID | 818000E1 | 818000E1 | 84800015 |
