@@ -10,6 +10,7 @@ The project separates the tape backend from three user interfaces:
 - **GUI** — `tape-file-browser`, the GTK4 graphical desktop interface
 - **AS/400 DASD core** — `as400_dasd.py`, a read-only parser for raw 520-byte CISC DASD images
 - **AS/400 DASD CLI/TUI** — `as400-dasd`, with scripted commands plus an interactive curses browser
+- **Standalone MULIC extractor** — `tools/mulic_extract.py`, read-only CISC load-source disk to SIMH tape recovery (experimental)
 
 The core, CLI, and TUI do not require GTK or X.
 
@@ -346,6 +347,36 @@ Source-member contents are now working as well. The real image yields readable C
 The member parser is independently validated against a real QGPL/QCLSRC member named `REFRESH2`. It recovers source type `CLP`, the descriptive text `Refresh PkMS demo data - new version (GE 170)`, source-change time `1998-01-03 02:31:14`, and creation time `1998-01-03 02:31:11`.
 
 Generic physical-file records are now working as well. The QDDS primary segment exposes the entry count and a cross-version fixed-entry length used by both the B10 and V2R3 images. The browser can therefore enumerate raw RRNs for non-source members and, when the MI 19/51 format object is available, decode fields. A real B10 `STAREC` format recovers `STASTAT` fields such as `STCOD`, `STNAME`, `MTD`, `YTD`, and `LYR`; the surviving records decode Missouri, Kansas, and "STATES OTHER THAN MISSOURI OR KANSAS" with their numeric statistics.
+
+### Standalone MULIC extraction (experimental)
+
+Recover an installed model-unique LIC file from a supported raw 520-byte
+CISC AS/400 load-source disk and generate a standard-labeled SIMH tape.
+The standalone utility requires only Python 3.10+; there is no GTK,
+curses, browser installation or GUI dependency.
+
+```bash
+# Inspect first; never modifies the disk.
+python3 tools/mulic_extract.py /path/to/loadsource.hda
+
+# Export using the embedded model shown during inspection.
+python3 tools/mulic_extract.py /path/to/loadsource.hda --expect-model F04 -o recovered-mulic.tap
+```
+
+See [MULIC extractor usage, safeguards and three-image evidence](docs/MULIC_EXTRACTOR.md).
+Mark's F04 and the P02-sourced ID 6 image have different VPD headers
+(2534/F04 and 2583/F04 respectively) but identical 64 KiB control-store
+bodies. The P03-sourced ID 6 has a different 64 KiB body (2031/00E)
+and a 128 KiB tagged allocation with a fully verified zero suffix. The
+extractor copies only the VPD-declared payload. The earlier F04 compatibility-label reel (2584) completed a Solstice
+V2R3 Restore LIC disk-to-tape-to-disk round trip with all 66,048 source
+payload bytes reproduced exactly; see [round-trip research](docs/F04_MULIC_RECOVERY.md).
+Neither the newly generated identity-label reels nor physical P02/P03 hardware
+have been restore-tested. Embedded code-file identity is not necessarily the
+physical processor feature/model. No IBM binaries are included.
+
+GUI/DASD browser integration is deliberately deferred; the tool is usable
+straight from a checkout or as a copied individual script.
 
 ### IBM AS/400 object-type catalog
 

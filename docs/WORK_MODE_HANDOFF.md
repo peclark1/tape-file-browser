@@ -4,6 +4,66 @@
 
 **Status checked:** October 10, 2026 (US Central), against GitHub PR details. Verify live status before acting.
 
+## P03 MULIC recovery — December 30, 2026
+
+Follow-up to [PR #66](https://github.com/peclark1/tape-file-browser/pull/66),
+branch `feature/standalone-mulic-extractor`. Version 0.1.2 correctly rejected
+the P03-sourced ID 6 disk because SID 0x8800 has 256 tagged pages, not
+the 128 expected by the 64 KiB original header. Direct page inspection
+proved the additional 128 data pages all zero. Version 0.1.3 allows a
+larger contiguous allocation only after verifying every extra page zero;
+reports allocation and payload independently; accepts the exact observed
+`00E` model-like spelling alongside previously supported forms. It rejects
+nonzero trailing control-store pages, short extents and unknown identifiers.
+
+P03 VPD: 2031/00E, load ID 84800015, timestamp 1994-01-03 13:37:22, VPD
+and body at the same LBAs as F04/P02. Distinct body (5129/8192 words equal
+F04); header and body preserved unchanged. The generated
+`QFILEMCD.2031.00E` reel passed independent Tape File Browser read-back and
+all 66,048 bytes match the recovered source payload. **23 focused tests
+passed** and all three real specimen reference payload hashes matched.
+See [MULIC extractor research and usage](MULIC_EXTRACTOR.md) for counts,
+SHA-256, hardware-identification caveats and reproducible commands.
+Physical restore of this tape remains untested; wait for physical hardware
+results and original reel/VPD evidence. GUI work still deferred. No firmware
+or source disk/tape images committed; review PR #66 and CI before merging.
+
+## Standalone MULIC recovery milestone — December 30, 2026
+
+[PR #66](https://github.com/peclark1/tape-file-browser/pull/66) (implementation commit `0c51a804`, later handoff-only update) on branch `feature/standalone-mulic-extractor` is a successor to the open
+[PR #65](https://github.com/peclark1/tape-file-browser/pull/65)
+(`docs/f04-mulic-roundtrip`, base commit `40c01d5e`); the earlier review
+branch and main are preserved. The user requested a standalone community
+utility before GUI integration. Run `python3 tools/mulic_extract.py IMAGE`
+for inspection or add `--expect-model F04 -o recovered.tap` after checking
+the embedded identity. See [usage and evidence](MULIC_EXTRACTOR.md) and
+[the original round-trip research](F04_MULIC_RECOVERY.md). The script is
+read-only on raw 520-byte sectors, rejects ambiguous/unsupported layouts
+and existing outputs, generates a fresh labeled SIMH tape and re-reads its
+record structure and payload.
+
+**Validation:** 19 focused synthetic tests passed; they are discovered by
+the repository's ordinary `python3 -m unittest discover -s tests -v` CI. Direct full-suite checkout was blocked by a certificate error; the GitHub Actions run for the successor PR was queued when this handoff was updated. Both real sources (archival F04 and
+P02-sourced ID 6) were extracted using 0.1.2; Tape File Browser independently
+parsed each generated reel, all source payload bytes matched, and whole
+source hashes remained unchanged. Both sources use the same 64 KiB body
+and same `0x8800`/ `0x8A00` layout. Header identities are 2534/F04 and
+2583/F04; they differ at 22 bytes, with load ID 818000E1 in both. The P02
+source includes 4,198 additional proven-zero sectors beyond its descriptor
+extent. No physical Restore LIC test of the identity-label reels yet.
+The earlier F04 2584 label-only alias passed Solstice Restore LIC with a
+66,048-byte exact disk round trip. Marketing feature/CCIN mapping is not
+established from embedded identifiers; do not assume these fields alone
+prove a physical processor feature or relabel automatically.
+
+**Next:** await the P02 restore result and physical VPD/feature evidence;
+test more independent disk/tape pairs (particularly 32 KiB and other disk
+layouts), then reuse the standalone logic in the browser. The current
+milestone is intentionally not a universal MULIC decoder, physical hardware
+validation or a change to the 268-type guided MI workload. No IBM firmware,
+manual pages, disk/tape images or private recovered data committed. Review
+the successor PR and CI before merging; no merge authorized.
+
 ## MSGF ↔ ALRTBL saved ID navigation depth — October 10, 2026
 
 Successor branch `feature/message-alert-reverse-nav` starts from unchanged PR #36 head `d350c03`. It adds a cached reverse lookup for all strict 0E/09 C-tag seven-character saved IDs, linking selected `DSPMSGD` message records back to matching saved alert keys by *exact* table name and ID. Reverse discovery remains available even when older-release MSGF 0280 record text storage is absent; unsupported alert roots are explicitly counted as withheld. Multiple same-name alert origins remain distinct; 50 displayed key actions at once with command follow-up. The forward `DSPALRTBL` → independently verified `DSPMSGD` path is preserved. `tools/validate_alert_tables.py` now includes reverse and Back walkthrough; `tests/test_message_alert_reverse_workflows.py` includes missing-text, duplicate source, invalid-root and selection regressions. **342 synthetic tests passed** at `e8684f56`; no complete real-image app audit yet. This deepens two previously partial type families without changing the counts **42 partial / 226 queued / 0 delivered**. Next: type-specific program product-definition records (`*PRDDFN`), high-value journal/data queues if verified, and full-image acceptance. Do not merge stacked PRs or main without user authorization.
