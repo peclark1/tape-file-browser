@@ -10,7 +10,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from functools import cached_property
 
-from ibm_tape import browse_catalog, catalog_ibm, compare_ibm_files, extract_ibm_file
+from tape_builder import plan_tape, build_tape
+from tape_preferences import FileNameMappings
+
+from ibm_tape import browse_catalog, catalog_ibm, catalog_volume_set, compare_ibm_files, extract_ibm_file
 
 from tape_formats import (
     TapeImage,
@@ -73,10 +76,31 @@ def cmd_files(args):
 
 def cmd_catalog(args):
     catalog = catalog_ibm(_open(args.image))
+    mappings = FileNameMappings() if args.descriptions else None
+    if mappings:
+        for warning in mappings.warnings:
+            print(warning, file=sys.stderr)
     if args.json:
-        print(json.dumps(catalog.to_dict(), indent=2))
+        result = catalog.to_dict()
+        if mappings:
+            for item in result["files"]:
+                match = mappings.lookup(item["name"])
+                item["interpretation"] = match.as_dict() if match else None
+        print(json.dumps(result, indent=2))
     else:
         print("\n".join(catalog.lines()))
+        if mappings:
+            print("\nFilename interpretations (not payload verification):")
+            for item in catalog.files:
+                description = mappings.display(item.name)
+                if description:
+                    print(f"{item.ordinal}: {item.name} — {description}")
+    return 0
+
+
+def cmd_volume_set(args):
+    report = catalog_volume_set([_open(path) for path in args.images])
+    print(json.dumps(report.to_dict(), indent=2) if args.json else "\n".join(report.lines()))
     return 0
 
 
@@ -937,6 +961,24 @@ def cmd_browse(args):
     return 0
 
 
+def cmd_plan_tape(args):
+    try:
+        replacements = [(int(a), b, int(c)) for a, b, c in args.replace]
+    except ValueError as exc:
+        raise ValueError("Replacement entries must be catalog ordinals") from exc
+    plan = plan_tape(args.base, replacements)
+    print(json.dumps(plan, indent=2))
+    return 0
+
+
+def cmd_build_tape(args):
+    with open(args.plan, encoding="utf-8") as handle:
+        plan = json.load(handle)
+    result = build_tape(plan, args.output)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="tape-tool",
@@ -963,7 +1005,13 @@ def build_parser():
     catalog = subparsers.add_parser("catalog", help="list IBM labeled tape files")
     catalog.add_argument("image")
     catalog.add_argument("--json", action="store_true", help="emit catalog JSON")
+    catalog.add_argument("--descriptions", action="store_true", help="include evidence-labelled filename mappings")
     catalog.set_defaults(func=cmd_catalog)
+
+    volumes = subparsers.add_parser("volume-set", help="catalog explicitly ordered IBM tape volumes (read-only)")
+    volumes.add_argument("images", nargs="+", help="images in original volume order")
+    volumes.add_argument("--json", action="store_true", help="emit volume-set JSON")
+    volumes.set_defaults(func=cmd_volume_set)
 
     extract = subparsers.add_parser("extract-ibm", help="extract complete IBM section to new SIMH derivative")
     extract.add_argument("image")
@@ -977,6 +1025,17 @@ def build_parser():
     compare_ibm.add_argument("--left-entry", type=int, required=True)
     compare_ibm.add_argument("--right-entry", type=int, required=True)
     compare_ibm.set_defaults(func=cmd_compare_ibm)
+
+    plan = subparsers.add_parser("plan-tape", help="preview explicit IBM file replacements (read-only JSON)")
+    plan.add_argument("base")
+    plan.add_argument("--replace", nargs=3, action="append", required=True,
+                      metavar=("BASE_ENTRY", "DONOR_IMAGE", "DONOR_ENTRY"))
+    plan.set_defaults(func=cmd_plan_tape)
+
+    builder = subparsers.add_parser("build-tape", help="build and verify a new SIMH derivative from a reviewed plan")
+    builder.add_argument("plan")
+    builder.add_argument("output")
+    builder.set_defaults(func=cmd_build_tape)
 
     records = subparsers.add_parser("records", help="list records in a tape file")
     records.add_argument("image")

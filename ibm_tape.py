@@ -5,6 +5,7 @@ Recognition is intentionally limited to standalone 80-byte label records.
 No save-stream content, split-record reconstruction or label editing.
 """
 from dataclasses import asdict, dataclass, field
+from datetime import date, timedelta
 from functools import cached_property
 import re
 
@@ -256,6 +257,19 @@ def browse_catalog(image: TapeImage) -> IBMCatalog:
                           warnings=[f"Catalog probe failed: {exc}"])
 
 
+def extraction_block_reason(image: TapeImage, catalog: IBMCatalog, item: IBMFile) -> str | None:
+    """UI and writer share the same conservative label/structure preflight."""
+    if item.status != "complete section" or item.section != 1:
+        return "Extraction requires an unambiguous complete section 1 with EOF"
+    if item.error_records or item.label_errors or image.gaps:
+        return "Extraction refuses flagged records or images with gap markers"
+    if len(catalog.volumes) != 1 or catalog.volumes[0].error:
+        return "Extraction requires exactly one unflagged VOL1 label"
+    if catalog.volumes[0].raw_section > item.header_index:
+        return "Volume label does not precede selected header"
+    return None
+
+
 def extract_ibm_file(image: TapeImage, ordinal: int, output_path: str) -> dict:
     """Write a verified standalone SIMH derivative retaining original labels.
 
@@ -283,15 +297,10 @@ def extract_ibm_file(image: TapeImage, ordinal: int, output_path: str) -> dict:
     if len(matches) != 1:
         raise ValueError(f"No IBM catalog entry {ordinal}")
     item = matches[0]
-    if item.status != "complete section" or item.section != 1:
-        raise ValueError("Extraction requires an unambiguous complete section 1 with EOF")
-    if item.error_records or item.label_errors or image.gaps:
-        raise ValueError("Extraction refuses flagged records or images with gap markers")
-    if len(catalog.volumes) != 1 or catalog.volumes[0].error:
-        raise ValueError("Extraction requires exactly one unflagged VOL1 label")
+    reason = extraction_block_reason(image, catalog, item)
+    if reason:
+        raise ValueError(reason)
     volume = catalog.volumes[0]
-    if volume.raw_section > item.header_index:
-        raise ValueError("Volume label does not precede selected header")
     dest = Path(output_path).expanduser().absolute()
     if dest.suffix.lower() != ".tap":
         raise ValueError("Extraction output must end in .tap")
@@ -372,8 +381,406 @@ def compare_ibm_files(left_image: TapeImage, left_ordinal: int,
             hashlib.sha256(left_image.read_record(x)).digest() !=
             hashlib.sha256(right_image.read_record(y)).digest()):
             different.append(idx)
-    return {"left": a.to_dict(), "right": b.to_dict(), "different_record_positions": different,
+    return {"left_path": left_image.path, "right_path": right_image.path,
+            "left": a.to_dict(), "right": b.to_dict(), "different_record_positions": different,
             "left_extra_records": max(0, len(ar)-len(br)),
             "right_extra_records": max(0, len(br)-len(ar)),
             "data_equivalent": not different and len(ar)==len(br),
             "warning": "Positional data-record comparison only; labels, provenance, structural validity and restore compatibility are separate."}
+
+
+@dataclass(frozen=True)
+class IBMRecordRef:
+    """Raw record coordinate for one selectable IBM-file record."""
+    role: str
+    section: int
+    record: int
+
+
+def ibm_record_refs(image: TapeImage, item: IBMFile) -> list[IBMRecordRef]:
+    """Expose header, data and trailer in physical order without reading payloads."""
+    return [IBMRecordRef(role, index, record.number)
+            for role, index in (("Header", item.header_index),
+                                ("Data", item.data_index),
+                                ("Trailer", item.trailer_index))
+            if index is not None
+            for record in image.files[index].records]
+
+
+def ibm_file_columns(item: IBMFile) -> tuple[str, ...]:
+    """Separate display columns; ordinals and sequence numbers are distinct."""
+    return (str(item.sequence) if item.sequence is not None else "?",
+            item.name or "(unnamed)", f"{item.observed_records:,}",
+            f"{item.data_bytes:,}", item.capture_status,
+            item.status, str(item.section) if item.section is not None else "?")
+
+
+def legacy_label_date(raw: str) -> str | None:
+    """Interpret only the historical blank-century YYDDD form as 19YY.
+
+    Preserve raw bytes; do not guess other century indicators or special dates.
+    """
+    if not re.fullmatch(r" [0-9]{5}", raw):
+        return None
+    year, day = 1900 + int(raw[1:3]), int(raw[3:])
+    if not 1 <= day <= 366:
+        return None
+    value = date(year, 1, 1) + timedelta(days=day - 1)
+    return value.isoformat() if value.year == year else None
+
+
+def ibm_file_details(item: IBMFile) -> str:
+    """Detailed metadata with raw fields and explicit capture limitations."""
+    lines = [f"File:              {item.name or '(unnamed)'}",
+             f"Catalog entry:     {item.ordinal}",
+             f"IBM sequence:      {item.sequence}",
+             f"IBM section:       {item.section}",
+             f"Volume ID:         {item.volume or '(unknown)'}",
+             f"Volume set:        {item.volume_set or '(unknown)'}",
+             f"Created (raw):     {item.creation_raw!r}" + (
+                 f"  ({legacy_label_date(item.creation_raw)}, legacy 19YY)"
+                 if legacy_label_date(item.creation_raw) else ""),
+             f"Expires (raw):     {item.expiration_raw!r}",
+             f"Block format:      {item.block_format}",
+             f"Block length:      {item.block_length}",
+             f"Record length:     {item.record_length}",
+             f"Observed records:  {item.observed_records:,}",
+             f"Declared blocks:   {item.declared_blocks}",
+             f"Data bytes:        {item.data_bytes:,}",
+             f"Flagged records:   {item.error_records} data, {item.label_errors} label",
+             f"Structure:         {item.status}",
+             f"Capture:           {item.capture_status}",
+             f"Raw sections:      H={item.header_index} D={item.data_index} T={item.trailer_index}",
+             f"Trailer type:      {item.trailer_kind or '(missing)'}"]
+    if item.section is not None and item.section > 1:
+        lines.append("Later-volume section: preceding-volume dependencies have not been resolved.")
+    lines.extend(f"Warning: {issue}" for issue in item.issues)
+    lines.extend(["", "Original label records (CP037):"])
+    lines.extend(f"  {label.kind} section {label.raw_section}, record {label.record}: {label.text}"
+                 for label in item.labels)
+    lines.extend(["", "Open Browse Records to inspect individual record contents.",
+                  "Capture status is not proof of saved-content integrity or restore compatibility."])
+    return "\n".join(lines)
+
+
+def matching_ibm_files(name: str, catalogs: list[IBMCatalog]) -> list[tuple[int, IBMFile]]:
+    """Return all exact named candidates, including duplicates and suspect sections."""
+    if not name:
+        return []
+    return [(index, item) for index, catalog in enumerate(catalogs)
+            for item in catalog.files if item.name == name]
+
+
+def extract_ibm_file_with_report(image: TapeImage, ordinal: int, output_path: str) -> dict:
+    """GUI convenience: keep the verified report next to the new image, no clobber."""
+    import json
+    import os
+    from pathlib import Path
+    import tempfile
+
+    report_path = Path(str(Path(output_path).expanduser().absolute()) + ".extraction.json")
+    if report_path.exists() or report_path.is_symlink():
+        raise FileExistsError(f"Provenance report already exists: {report_path}")
+    report = extract_ibm_file(image, ordinal, output_path)
+    temp_path = None
+    try:
+        report["report_path"] = str(report_path)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=report_path.parent,
+                                         prefix=f".{report_path.name}.", delete=False) as handle:
+            temp_path = handle.name
+            json.dump(report, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(temp_path, report_path)
+    except OSError as exc:
+        # The tape is already independently verified and published. Report that
+        # success separately from the failed sidecar; keep JSON in the UI.
+        report.pop("report_path", None)
+        report["report_write_error"] = str(exc)
+    finally:
+        if temp_path is not None:
+            os.unlink(temp_path)
+    return report
+
+
+@dataclass(frozen=True)
+class TapeMapSegment:
+    """One selectable extent; coordinates refer to the original raw sections."""
+    name: str
+    sections: tuple[int, ...]
+    ibm_index: int | None
+    payload_bytes: int
+    records: int
+    status: str
+    details: str = ""
+
+    @property
+    def tooltip(self):
+        return (f"{self.name} — {self.payload_bytes:,} captured bytes, {self.records:,} records\n"
+                f"Raw sections: {', '.join(map(str, self.sections))}\n{self.details or self.status}")
+
+
+def tape_map_segments(image: TapeImage, catalog: IBMCatalog, named: bool) -> list[TapeMapSegment]:
+    """Represent every raw section once, including unassigned and empty sections.
+
+    Named mode groups only contiguous catalog sections, never separate volumes.
+    Counts include captured label bytes; framing, tape marks and gaps have no
+    payload width. Capture flags take precedence over structural classification.
+    """
+    result = []
+    i = 0
+    while i < len(image.files):
+        match = catalog.section_map.get(i)
+        item = match[0] if match else None
+        indexes = (i,)
+        if named and item and item.header_index == i:
+            candidate = tuple(n for n in (item.header_index, item.data_index,
+                                          item.trailer_index) if n is not None)
+            if candidate == tuple(range(i, i + len(candidate))):
+                indexes = candidate
+        raw = [image.files[n] for n in indexes]
+        if any(f.errors for f in raw) or (item and (item.error_records or item.label_errors or item.issues
+                                                   or item.status == "incomplete")):
+            status = "warning"
+        elif item and item.trailer_kind == "EOV1":
+            status = "continuation"
+        elif item:
+            status = "complete"
+        else:
+            status = "unclassified"
+        name = (item.name or "(unnamed)") if named and item else f"Section {i}"
+        if not named and match:
+            name += f" · {item.name} [{match[1]}]"
+        result.append(TapeMapSegment(name, indexes, item.ordinal - 1 if named and item else None,
+                                     sum(f.total_bytes for f in raw),
+                                     sum(len(f.records) for f in raw), status,
+                                     (f"IBM sequence {item.sequence}, section {item.section} · "
+                                      f"{item.status} · {item.capture_status}" if item else
+                                      "Flagged raw records" if status == "warning" else "Unclassified raw section")))
+        i += len(indexes)
+    return result
+
+
+def tape_map_widths(segments: list[TapeMapSegment], available: int, equal: bool,
+                    minimum: int = 28, spacing: int = 2) -> list[int]:
+    """Pixel apportionment with a selectable minimum and scrolling on overflow."""
+    n = len(segments)
+    if not n:
+        return []
+    budget = max(n * minimum, available - spacing * (n - 1))
+    weights = [1 if equal else max(0, seg.payload_bytes) for seg in segments]
+    if not any(weights):
+        weights = [1] * n
+    widths = [0] * n
+    pending = list(range(n))
+    remaining = budget
+    # Clamp tiny extents first and distribute the remaining space by weight.
+    while pending:
+        total = sum(weights[i] for i in pending)
+        if not total:
+            for i in pending:
+                widths[i] = remaining // len(pending)
+            break
+        small = [i for i in pending if remaining * weights[i] < minimum * total]
+        if not small:
+            for i in pending:
+                widths[i] = remaining * weights[i] // total
+            break
+        for i in small:
+            widths[i] = minimum
+            remaining -= minimum
+        pending = [i for i in pending if not widths[i]]
+    for i in range(budget - sum(widths)):
+        widths[i % n] += 1
+    return widths
+
+
+@dataclass(frozen=True)
+class VolumeFilePart:
+    """An IBM catalog entry in a user-ordered input image."""
+    volume_index: int
+    item: IBMFile
+
+
+@dataclass
+class VolumeFile:
+    parts: list[VolumeFilePart] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def status(self):
+        if self.warnings or any(p.item.issues or p.item.status == "incomplete"
+                                for p in self.parts):
+            return "unresolved structure"
+        if self.parts[-1].item.trailer_kind != "EOF1":
+            return "missing continuation"
+        return "complete chain" if len(self.parts) > 1 else "complete section"
+
+    @property
+    def capture_status(self):
+        return ("suspect" if any(p.item.capture_status == "suspect" for p in self.parts)
+                else "no flagged records")
+
+    def to_dict(self):
+        first = self.parts[0].item
+        return dict(name=first.name, sequence=first.sequence, status=self.status,
+                    capture_status=self.capture_status,
+                    records=sum(p.item.observed_records for p in self.parts),
+                    data_bytes=sum(p.item.data_bytes for p in self.parts),
+                    warnings=self.warnings, notes=self.notes,
+                    parts=[dict(input_volume=p.volume_index+1, **p.item.to_dict()) for p in self.parts])
+
+
+@dataclass
+class VolumeSetCatalog:
+    paths: list[str]
+    files: list[VolumeFile] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    def to_dict(self):
+        return dict(paths=self.paths, warnings=self.warnings,
+                    files=[f.to_dict() for f in self.files],
+                    caveat="Explicit input order; label-chain evidence is not saved-content or restore verification.")
+
+    def lines(self):
+        lines = [f"Ordered volume set: {len(self.paths)} images; {len(self.files)} file entries",
+                 "Label-chain evidence only; not saved-content or restore verification."]
+        lines += [f"  Volume {i}: {path}" for i, path in enumerate(self.paths, 1)]
+        lines.extend(f"Warning: {w}" for w in self.warnings)
+        for i, file in enumerate(self.files, 1):
+            d = file.to_dict()
+            parts = ", ".join(f"V{p.volume_index+1}/sec {p.item.section}" for p in file.parts)
+            lines.append(f"{i}: {d['name']} seq {d['sequence']} | {parts} | "
+                         f"{d['records']:,} records | {d['data_bytes']:,} B | "
+                         f"{d['status']} | {d['capture_status']}")
+            lines.extend(f"    Warning: {w}" for w in file.warnings)
+            lines.extend(f"    Note: {n}" for n in file.notes)
+        return lines
+
+
+def _volume_boundary_reason(left_image, left_catalog, right_image, right_catalog):
+    """Validate only adjacent boundary sections, with intact label evidence.
+
+    The section-number field changes at a new volume on the observed SAVSYS
+    media. HDR2 ancillary bytes can also differ across the boundary; compare
+    the recognized format/length fields and preserve every original label.
+    """
+    if not left_catalog.files or not right_catalog.files:
+        return "No recognized boundary file on one or both volumes"
+    left, right = left_catalog.files[-1], right_catalog.files[0]
+    if left.trailer_kind != "EOV1":
+        return "Left boundary does not end in EOV1"
+    if (left.status != "continuation" or right.status not in ("continuation", "complete section")
+            or left.label_errors or right.label_errors):
+        return "Boundary label structure is incomplete, inconsistent, or flagged"
+    for image, catalog in ((left_image, left_catalog), (right_image, right_catalog)):
+        if image.gaps:
+            return "Gap markers prevent conservative boundary validation"
+        if len(catalog.volumes) != 1 or catalog.volumes[0].error or not catalog.files[0].volume:
+            return "Each image must have exactly one unflagged, identified VOL1"
+        if catalog.volumes[0].raw_section > catalog.files[0].header_index:
+            return "Volume label does not precede first file"
+    if any(f.records for f in left_image.files[left.trailer_index+1:]):
+        return "Data follows the left boundary trailer"
+    # Allow only a separate exact VOL1 label ahead of the next HDR1, never
+    # skip unidentified nonempty raw sections or intervening empty tape marks.
+    preceding = right_image.files[:right.header_index]
+    if preceding and not (len(preceding) == 1 and right_catalog.volumes[0].raw_section == 0
+                          and len(preceding[0].records) == 1):
+        return "Unexpected sections precede the right boundary header"
+    if (left.name != right.name or left.sequence != right.sequence
+            or not left.volume_set or left.volume_set != right.volume_set
+            or left.section is None or right.section != left.section + 1):
+        return "Name, file sequence, volume set, or consecutive section identity differs"
+    lh, rh = _one(left.labels, "HDR1"), _one(right.labels, "HDR1")
+    if not lh or not rh or (lh.text[4:27], lh.text[31:54], lh.text[60:]) != (
+            rh.text[4:27], rh.text[31:54], rh.text[60:]):
+        return "HDR1 non-section identity/attributes differ"
+    if (not left.block_format or left.block_format.isspace() or left.block_length is None
+            or left.record_length is None):
+        return "HDR2 format/length fields are not recognized"
+    if ((left.block_format, left.block_length, left.record_length) !=
+            (right.block_format, right.block_length, right.record_length)):
+        return "HDR2 recognized block/record attributes differ"
+    return None
+
+
+def catalog_volume_set(images: list[TapeImage], catalogs=None) -> VolumeSetCatalog:
+    """Read-only explicit ordered set; merge only structurally matched EOV chains.
+
+    Never sort or guess which capture is a donor. Identical names elsewhere,
+    an EOF followed by another file, and section numbers alone do not join.
+    """
+    import os
+    if not images:
+        raise ValueError("At least one volume is required")
+    paths = [image.path for image in images]
+    if len({os.path.realpath(p) for p in paths}) != len(paths):
+        raise ValueError("A volume image was supplied more than once")
+    result = VolumeSetCatalog(paths)
+    if catalogs is None:
+        catalogs = [catalog_ibm(image) for image in images]
+    if len(catalogs) != len(images):
+        raise ValueError("Each volume requires one catalog")
+    previous_group = None
+    for v, (image, catalog) in enumerate(zip(images, catalogs)):
+        result.warnings.extend(f"Volume {v+1}: {w}" for w in catalog.warnings)
+        if catalog.unassigned_sections:
+            result.warnings.append(f"Volume {v+1}: {len(catalog.unassigned_sections)} unassigned raw sections remain outside the named catalog")
+        if not catalog.files:
+            result.warnings.append(f"Volume {v+1}: no recognized IBM files")
+            previous_group = None
+            continue
+        join = False
+        unresolved = None
+        if v and catalogs[v-1].files:
+            left = catalogs[v-1].files[-1]
+            if left.trailer_kind == "EOV1":
+                unresolved = _volume_boundary_reason(images[v-1], catalogs[v-1], image, catalog)
+                join = unresolved is None and previous_group is not None
+            elif left.volume_set != catalog.files[0].volume_set:
+                unresolved = "Volume set identifier differs across EOF boundary"
+            elif left.sequence is not None and catalog.files[0].sequence is not None and catalog.files[0].sequence != left.sequence + 1:
+                unresolved = "First sequence is not consecutive after the preceding EOF sequence"
+            if unresolved:
+                result.warnings.append(f"V{v} → V{v+1}: {unresolved}")
+        for index, item in enumerate(catalog.files):
+            part = VolumeFilePart(v, item)
+            if index == 0 and join:
+                lh2 = _one(previous_group.parts[-1].item.labels, "HDR2")
+                rh2 = _one(item.labels, "HDR2")
+                if lh2 and rh2 and lh2.text[15:] != rh2.text[15:]:
+                    previous_group.notes.append(f"V{v} → V{v+1}: ancillary HDR2 bytes differ; preserved, not interpreted")
+                previous_group.parts.append(part)
+            else:
+                previous_group = VolumeFile([part])
+                if index == 0 and unresolved:
+                    previous_group.warnings.append(f"Incoming boundary unresolved: {unresolved}")
+                elif index == 0 and (not v or not catalogs[v-1].files) and (item.section or 0) > 1:
+                    previous_group.warnings.append("Earlier volume context not supplied; beginning of file unconfirmed")
+                result.files.append(previous_group)
+    return result
+
+
+def combined_browser_files(images, catalogs, join=True):
+    """Build display rows, preserving independent files unless an EOV chain matches.
+
+    Single-image and unrelated rows retain their original per-section status;
+    volume-set warnings are returned separately, not invented as damage.
+    """
+    if not images:
+        return [], []
+    if len(images) > 1 and join:
+        report = catalog_volume_set(images, catalogs)
+        return report.files, report.warnings
+    return [VolumeFile([VolumeFilePart(i, item)]) for i, cat in enumerate(catalogs)
+            for item in cat.files], []
+
+
+def wrapped_map_rows(count: int, available: int, minimum=120, spacing=2):
+    """Consecutive index groups with a readable minimum width, no lost extents."""
+    per_row = max(1, (max(0, available) + spacing) // (minimum + spacing))
+    return [range(start, min(start + per_row, count))
+            for start in range(0, count, per_row)]

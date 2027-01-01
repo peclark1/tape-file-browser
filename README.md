@@ -180,13 +180,55 @@ The first image is the reference. A successful comparison verifies logical file/
 
 The tape browser recognizes standalone 80-byte CP037 VOL1/HDR1/HDR2 and
 EOF/EOV label sections and associates them with the underlying raw data records.
-The GTK **IBM Files** button and TUI **i** command display the catalog; the
-raw tape sections are annotated with IBM file names and header/data/trailer roles.
-Existing raw file and record numbering is unchanged.
+The GTK **IBM Files** mode lists one row per recognized IBM labeled file
+section, with separate sequence, name, record count, bytes, capture and
+structure columns. Select a file to view its properties. Double-click it or choose **Browse
+Records** to open the optional inspector, which shows header, data and trailer
+records in physical order. Selecting a record shows its original raw
+coordinates and contents. Toggle Browse Records off to restore the full-width
+file list. The table includes the actual IBM section number. **Raw Sections** switches back to the original navigation, including
+unassigned sections. Each open image remembers its selection in both modes.
+The TUI **i** command still displays the catalog report.
+
+The GTK tape map below the browser presents the active image from BOT to end
+of capture. Click a segment to select its table row; right-click a named
+segment for the same file actions as the table. Scale by captured payload
+bytes (including labels) or choose equal widths; small and empty sections
+remain selectable and the map scrolls horizontally when needed. Unassigned
+sections remain visible and clicking one switches to Raw Sections. Colors
+distinguish structural completion, EOV continuation, warnings and
+unclassified data — none is a proof of restore success. Gaps and framing
+do not contribute to payload widths. Check images in IBM Files mode to browse the checked selection; with no
+checks the highlighted image remains the source. The Source column identifies
+each input, and **Join ordered volumes** (enabled by default) validates
+continuations in Images list order. Turn it off for independent sections.
+Each image has its own map; Auto wrap uses a 120-pixel target minimum and
+wraps long lists, while Equal width and By captured size retain one row per
+image. Both map portions select a grouped file. Browse Records retains the
+exact source of every record. Extract/Compare remain single-section actions.
+Raw Sections and whole-image Convert/Close continue to target the highlighted
+image, and Compare uses the checked selection.
+
+The read-only CLI `volume-set` accepts images in the explicitly supplied
+original volume order. It groups structurally validated EOV-to-next-header
+chains using boundary placement, label identity, sequence and consecutive
+section numbers, retaining all source image/section coordinates. An EOF
+section number greater than one does not by itself imply a split file. The
+report distinguishes a complete label chain from capture flags and unresolved
+boundaries; it does not write a merged image or prove save-stream integrity.
+Use `--json` for full original labels and per-part metadata.
+
+In IBM Files mode, single-click a file for properties, or use **File actions**
+(or the row context menu) to find same-name donor candidates in other open
+images, compare explicitly selected files, or extract eligible files into a
+new SIMH image with an adjacent `.extraction.json` provenance report.
+Name matches do not establish content equivalence. Neither a complete
+structure nor a clean capture establishes OS/400 restore compatibility.
 
 ```bash
 tape-tool catalog IMAGE.tap
 tape-tool catalog IMAGE.tap --json
+tape-tool volume-set VOLUME1.tap VOLUME2.tap --json
 tape-tool compare-ibm A.tap B.tap --left-entry 1 --right-entry 2
 tape-tool extract-ibm SOURCE.tap NEW.tap --entry 1 > extraction.json
 ```
@@ -199,6 +241,29 @@ not promise that a particular OS/400 restore command will accept the resulting
 tape. Use a disposable system for restore testing; original images remain
 read-only. See [IBM tape catalog implementation and handoff](docs/IBM_TAPE_CATALOG_HANDOFF.md)
 for verified behavior, limitations and the multi-source Tape Builder roadmap.
+
+### File contents and external viewers
+
+In IBM Files mode open **File actions → View File Contents** for a paged
+observed-payload view (hex + CP037, CP037 text or ASCII). Jump by decimal or
+hex byte offset, search for EBCDIC/ASCII text or hex bytes, and inspect source
+record coordinates. Searches can span records and validated continuation
+sections. Initial IMD1 and L/D/save-directory signatures are reported as
+recognition only, not full object decoding. Flagged records remain visible;
+unknown or missing bytes are never fabricated.
+
+**Open With…** creates an isolated private temporary binary or CP037-rendered
+text copy with a JSON provenance report (including initial output SHA-256,
+source paths, ordinals, raw sections and capture status). Choose the system
+default app, Sublime Text (`subl`), terminal hexedit
+(`x-terminal-emulator -e hexedit` on Linux), or a custom command. Custom
+commands are parsed as arguments, not a shell script; use a standalone
+`{file}` token or let the browser append the working-copy path. The last
+custom command persists in the user configuration directory. Viewer
+executables must already be installed. A copy remains in the private
+temporary directory for the external app to use; delete it when finished.
+Text exports are display renderings, **not** recovered source members.
+External edits never feed back to an archive or a tape-building plan.
 
 ## Experimental CISC AS/400 DASD explorer
 
@@ -948,3 +1013,230 @@ Use `DSPJRN JRN(*ALL/*)` to inspect corroborated full eight-byte CISC receiver-a
 ### Journal-receiver saved parent pointer corroboration
 
 The `DSPJRNRCV` screen now also inspects the receiver primary's own eight-byte saved journal-owner address at +0x108. This is independent evidence from the journal-side +0x110/+0x240 slots, and it can link a receiver to a journal even when those two journal slots do not include the receiver. `DSPJRN` shows matching receiver-owned pointers in the other direction, retaining null/unknown variants without guessing active relationships. See [both-source address evidence](docs/JOURNAL_RECEIVER_WORKFLOW.md).
+
+### Experimental Tape Builder
+
+Open a SIMH base tape and one or more donor images. In IBM Files mode, select
+a non-joined file on the desired physical base image and choose **Build Tape
+from This Image…** from File Actions or right-click. Each file with an exact
+name match on another open image offers a donor picker. Leave unwanted changes
+at **Keep base file**, choose replacements, and select **Preview plan**. Review
+the source paths, SHA-256 identities, catalog entry numbers, and warning before
+saving a new `.tap`. A sibling `.tap.json` records the plan and verified output
+hash. The original images and existing output files are never overwritten.
+
+CLI equivalent (entry numbers are catalog ordinals, not IBM file sequences):
+
+```bash
+python3 tape_tool.py catalog base.tap
+python3 tape_tool.py catalog donor.tap
+python3 tape_tool.py plan-tape base.tap \
+    --replace 12 donor.tap 9 \
+    --replace 15 donor.tap 11 > plan.json
+# Read/review plan.json before continuing:
+python3 tape_tool.py build-tape plan.json new-derivative.tap
+```
+
+The first builder is deliberately limited to one physical SIMH base volume,
+with unambiguous same-name HDR/EOF slots and identical HDR2 attributes.
+Leading possible continuation tails and EOV spans are refused (a later section
+number requires an immediately preceding EOF and consecutive sequence).
+The donor must contain unflagged data with a matching declared block count.
+The selected base slot may have flagged data or a bad trailer block count.
+Base headers, original IBM identity, sequence, section and dates stay intact;
+only the selected data records and corresponding EOF1 block count change.
+Other observed physical records, flags and tape marks are retained; SIMH
+padding is regenerated, not preserved bit for bit. No gap markers or bytes
+outside the indexed base stream are accepted. Sources are hashed before and
+after writing, output is re-read and checked record-by-record against the
+plan, and new image and provenance are published without clobbering.
+
+This is **not** a saved-object integrity or version compatibility check.
+Use disposable Solstice VMs to validate experimental restores. No automatic
+donor selection, multi-volume reconstruction, object decoding, reordering,
+adding/removing files or release conversion is performed.
+
+### Remembered file locations and IBM filename descriptions
+
+Open, Convert, Extract File, and Tape Builder Save share the last directory
+selected in a file chooser, persisted in
+`$XDG_CONFIG_HOME/tape-file-browser/file-dialogs.json` (normally under
+`~/.config`). Cancelled dialogs do not change it. If a saved directory
+disappears, the chooser falls back to the current image's directory or GTK's
+default. No preferences are written into a tape.
+
+The IBM Files table has an optional-description column and Properties includes
+the confidence and source of the filename interpretation. Map tooltips also
+show descriptions. The original label, sequence, and section remain unchanged.
+The bundled `ibm_file_mappings.json` maps observed historical file families
+and gives supporting references. It distinguishes documented legacy labels
+from inferred V1R1 product/option mappings. An exact match or a glob describes
+a filename, not the saved objects, and must never be used as a substitute for
+capture/restore validation.
+
+To extend or override the mapping, create
+`~/.config/tape-file-browser/ibm-file-mappings.json` (or use
+`$XDG_CONFIG_HOME/tape-file-browser/ibm-file-mappings.json`):
+
+```json
+[
+  {
+    "pattern": "Q5728CB1.B00",
+    "description": "COBOL/400 — System/36 support installation component",
+    "confidence": "user",
+    "source": "My reviewed research notes"
+  }
+]
+```
+
+A pattern can be an exact name or shell-style glob. User rules take precedence
+over bundled rules, exact names over globs within each layer, and globs are
+evaluated in listed order. Confidence must be `documented`, `inferred`, or
+`user`; provide a source. Unknown labels are blank rather than guessed.
+Restart the app to reload edits. A malformed custom file falls back to built-in
+mappings with a diagnostic in Properties and the CLI. Installing/updating
+the browser does not overwrite the user mapping.
+
+For scripting, `python3 tape_tool.py catalog image.tap --descriptions`
+includes descriptions; with `--json`, each entry gains an `interpretation`
+object (or null). Existing catalog JSON remains unchanged without the flag.
+See [V1R1 distribution label research](docs/V1R1_DISTRIBUTION_LABELS.md).
+
+### Tape Library and enhanced Find Donors
+
+Choose **Tape Library…** in the header to configure directories containing
+SIMH `.tap` or AWS `.aws` / `.awstape` images. Add or remove directories,
+choose **Include subdirectories** separately for each root, and save.
+**Save and refresh index** scans the selected directories immediately. No
+directory is searched by default, and child symlinks, unsupported extensions
+and non-regular files are skipped. Search configuration is stored in
+`$XDG_CONFIG_HOME/tape-file-browser/tape-library.json` (normally
+`~/.config/tape-file-browser/`). The disposable SQLite catalog is stored
+under `$XDG_CACHE_HOME/tape-file-browser/library-v1.sqlite3` (normally
+`~/.cache/tape-file-browser/`); it contains paths, file-change signatures,
+IBM filenames and entry ordinals, not copied tape payloads.
+
+In IBM Files mode, **Find Donors** works even with only one image open.
+It refreshes the configured collection, reusing catalog entries for unchanged
+images, and evaluates name matches from both open and indexed images. Removed,
+unavailable, changed or malformed images cannot be used as current cached
+candidates. Matched candidates are reopened read-only and the actual records
+are compared against the observed unflagged target positions. The result
+reports matching/differing positions, flagged positions with readable
+same-length donor data, record counts, HDR2 agreement and capture status.
+
+A strong positional match requires a structurally complete section-1 target
+and donor, no gaps or flagged labels, an unflagged donor, matching HDR2,
+equal record counts, at least one readable target record, agreement at every
+readable target position, and same-length donor data for all flagged target
+positions. Later sections or joined chains, missing records, and other
+ambiguities are review-only. Matching positions are **not proof** of aligned
+missing blocks, release compatibility or saved-object integrity. The
+index does not infer OS/400 release from a filename, and identical copies
+are not independent physical captures.
+
+Use **Open selected donor** to load a candidate read-only without changing
+the active base image. Optionally enable **Automatically open a unique
+strong donor match** in Tape Library. If several strong entries exist, no
+candidate is opened automatically. No replacement is selected or performed
+automatically. Continue to the existing Tape Builder for explicit selection
+and verified derivative output. Multi-volume donor chain evaluation, archive
+container indexing, product aggregation and the full guided wizard remain
+future increments.
+
+### Guided Repair Wizard
+
+Choose **Repair…** on the header for whole-volume repair, or select an IBM file
+and choose **Guided Repair…** from IBM File Actions or its context menu.
+The selected-file action skips the base/suspect checklist, searches only that
+physical catalog entry using open tapes and the existing library index, and
+shows only writer-eligible donors. Blocked donors are counted, not listed;
+if no eligible donor exists, the preview is unavailable. Review-only donors
+still require explicit acknowledgment. Joined multi-volume rows cannot start
+the selected-file workflow. The preview still accounts for damage elsewhere
+on the base volume. The whole-volume wizard uses the following three steps to
+construct an experimental derivative of one physical SIMH base volume:
+
+1. **Base and suspect files**: pick a loaded physical base image. Detected
+   flagged records, label issues and incomplete sections are preselected.
+   Select additional files manually if OS/400 restore/installation reported
+   damage. Continuations are not automatically considered corruption.
+   The wizard shows which entries cannot be replaced under the current
+   verified writer rules. Optionally refresh the configured tape library;
+   otherwise the existing index is used without walking the directory tree.
+2. **Review donors**: search all selected eligible files in a batch, catalog
+   each matching candidate image once, and show exact-name candidates with
+   record comparison evidence and structural writer eligibility. Blocked
+   donors are listed but cannot be chosen. Every file defaults to retention;
+   **Select unique strong matches** explicitly selects a unique strong
+   eligible donor for each undecided entry. Weaker writer-eligible matches
+   require acknowledgment. The wizard never infers release compatibility.
+3. **Review and save**: the preview includes a wrapped equal-width IBM
+   file map, replacements, retained suspect/selected files and the predicted
+   remaining flagged record count. Select a map segment for its action.
+   Unresolved damage requires separate acknowledgment before saving. The
+   original tape and donor files remain read-only.
+
+The existing builder revalidates source SHA-256 identities from preview,
+writes a new no-clobber SIMH image, rereads/verifies all records, flags and
+tape marks, and writes the sibling provenance JSON. The report includes the
+wizard's explicit comparison evidence and acknowledged unresolved files.
+Back returns to donor selection; returning to base selection allows another
+search. Starting a new search clears prior donor choices. A cached search
+checks path scope and file signatures; newly added or modified images are
+not discovered until the index is refreshed or they are explicitly opened.
+
+Guided Repair supports **improved replacement** when an independently bounded
+donor still contains flagged data. It must have matching HDR2, complete
+boundaries/counts, identical record counts and lengths, at least one matching
+readable anchor, no conflicting readable records, and strictly fewer flagged
+records without sacrificing any readable base record. Remaining donor flags
+are preserved in the output, counted in the preview, and require review and
+unresolved-damage acknowledgment. The general Tape Builder remains clean-only.
+The expandable diagnostic comparison can sort by flagged records, recoverable
+positions, or readable matches, and reports lost readable positions and
+equivalent readable observations (not proof of independent captures).
+Excluded rows are diagnostic only, including complementary donors that would
+lose readable base records if substituted wholesale. Record positions are
+one-based and positional evidence is not a proven alignment.
+
+The wizard replaces complete independently bounded IBM data files;
+it cannot repair an unbounded label chain, rebuild a spanning multi-volume
+file, reconcile individual missing records, or convert software releases.
+It is not a proof that an OS/400 restore will succeed.
+
+### Tape revision inventory
+
+Choose **Revisions…** in the header. Enter a case-insensitive filename/path
+substring such as G1749 (separate search for G1750), optionally compare to the
+active image, and click Compare. The existing configured index is queried
+without walking directories; open images are also included. A blank query
+can be expensive because every selected image is read and SHA-256 hashed.
+Stale index entries are reported; refresh or explicitly open them first.
+
+The sortable inventory shows volume label, observed files/records, flagged
+records, structural warnings, exact byte-identical copies, paired positional
+fill/loss counts, local classification and recorded test status. Select a row
+to see file-level counts, readable matches/conflicts, potentially recoverable
+and lost records, missing baseline slots, and available builder-sidecar
+lineage (only if the sidecar output SHA-256 matches). Choose **Compare against
+selected** to change the baseline, or **Open selected read-only** to browse it.
+File comparisons require matching single unflagged volume IDs and unique
+matching IBM filename/sequence/section slots. Fill/loss summaries additionally
+require matching record lengths/count/HDR2, matching readable anchors and no
+readable conflict or structural/gap warning. These are positional observations,
+not independently validated reconstruction, release identity or restorability.
+
+Set a classification, test result, family/release note and free-text recovery
+note, then click **Save annotation**. Notes are local and keyed by exact image
+SHA-256, so identical copies and renamed files share annotations; changed
+images do not inherit them. Notes are stored in
+`$XDG_CONFIG_HOME/tape-file-browser/revision-notes.sqlite3` (normally
+`~/.config/tape-file-browser/revision-notes.sqlite3`), separate from the
+rebuildable search index. Back up that file if the notes matter.
+
+This tool does not declare a best copy automatically, move, delete, or
+recommend removing images. A smaller or different image with zero flags may
+be less useful; a more damaged image may retain complementary readable
+records. Review structural counts, file-level evidence and restore results
+before deciding what to archive.
