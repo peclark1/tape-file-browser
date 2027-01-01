@@ -3,10 +3,14 @@
 """Command-line and curses TUI interfaces for Tape File Browser."""
 
 import argparse
+import json
 import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from functools import cached_property
+
+from ibm_tape import browse_catalog, catalog_ibm, compare_ibm_files, extract_ibm_file
 
 from tape_formats import (
     TapeImage,
@@ -65,6 +69,28 @@ def cmd_files(args):
     for tape_file in image.files:
         print(file_summary_line(tape_file))
     return 0
+
+
+def cmd_catalog(args):
+    catalog = catalog_ibm(_open(args.image))
+    if args.json:
+        print(json.dumps(catalog.to_dict(), indent=2))
+    else:
+        print("\n".join(catalog.lines()))
+    return 0
+
+
+def cmd_extract_ibm(args):
+    result = extract_ibm_file(_open(args.image), args.entry, args.output)
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_compare_ibm(args):
+    result = compare_ibm_files(_open(args.left), args.left_entry,
+                               _open(args.right), args.right_entry)
+    print(json.dumps(result, indent=2))
+    return 0 if result["data_equivalent"] else 1
 
 
 def cmd_records(args):
@@ -245,6 +271,10 @@ class OpenTapeState:
     record_index: int = 0
     viewer_scroll: int = 0
     compare_selected: bool = False
+
+    @cached_property
+    def catalog(self):
+        return browse_catalog(self.image)
 
 
 def _normalized_path(path):
@@ -466,6 +496,7 @@ def _browse(stdscr, initial_states):
     view_modes = ("EBCDIC", "HEX", "BOTH")
     view_index = 0
     compare_lines = None
+    result_heading = " Compare results "
     status = ""
 
     if states:
@@ -568,7 +599,8 @@ def _browse(stdscr, initial_states):
 
         if image is not None:
             file_items = [
-                f"{f.number}: {len(f.records):,} rec / {f.total_bytes:,} B"
+                f"{f.number}: {current_state.catalog.section_description(f.number)} "
+                f"{len(f.records):,} rec / {f.total_bytes:,} B"
                 for f in image.files
             ]
         else:
@@ -619,7 +651,7 @@ def _browse(stdscr, initial_states):
 
         mode = view_modes[view_index]
         viewer_heading = (
-            " Compare results "
+            result_heading
             if compare_lines is not None
             else f" Record view [{mode}] "
         )
@@ -666,7 +698,7 @@ def _browse(stdscr, initial_states):
         _safe_addstr(stdscr, height - 2, 0, status_line, curses.A_DIM)
 
         help_text = (
-            "o: open  Space: mark  c: compare  Del: close  "
+            "o: open  i: IBM catalog  Space: mark  c: compare  "
             "←/→/Tab: pane  ↑/↓: move  v/e/x/b: view  q: quit"
         )
         _safe_addstr(stdscr, height - 1, 0, help_text, curses.A_REVERSE)
@@ -749,7 +781,15 @@ def _browse(stdscr, initial_states):
             current_state.compare_selected = not current_state.compare_selected
             continue
 
+        if key in (ord("i"), ord("I")) and current_state:
+            result_heading = " IBM file catalog "
+            compare_lines = current_state.catalog.lines()
+            current_state.viewer_scroll = 0
+            focus = 3
+            continue
+
         if key in (ord("c"), ord("C")):
+            result_heading = " Compare results "
             compare_lines, _ = _comparison_view(states)
             if current_state:
                 current_state.viewer_scroll = 0
@@ -919,6 +959,24 @@ def build_parser():
     files = subparsers.add_parser("files", help="list logical tape files")
     files.add_argument("image")
     files.set_defaults(func=cmd_files)
+
+    catalog = subparsers.add_parser("catalog", help="list IBM labeled tape files")
+    catalog.add_argument("image")
+    catalog.add_argument("--json", action="store_true", help="emit catalog JSON")
+    catalog.set_defaults(func=cmd_catalog)
+
+    extract = subparsers.add_parser("extract-ibm", help="extract complete IBM section to new SIMH derivative")
+    extract.add_argument("image")
+    extract.add_argument("output")
+    extract.add_argument("--entry", type=int, required=True, help="catalog ordinal, not IBM sequence")
+    extract.set_defaults(func=cmd_extract_ibm)
+
+    compare_ibm = subparsers.add_parser("compare-ibm", help="compare explicitly selected IBM data streams")
+    compare_ibm.add_argument("left")
+    compare_ibm.add_argument("right")
+    compare_ibm.add_argument("--left-entry", type=int, required=True)
+    compare_ibm.add_argument("--right-entry", type=int, required=True)
+    compare_ibm.set_defaults(func=cmd_compare_ibm)
 
     records = subparsers.add_parser("records", help="list records in a tape file")
     records.add_argument("image")
