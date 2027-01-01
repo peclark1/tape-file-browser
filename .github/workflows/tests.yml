@@ -24,3 +24,14 @@ jobs:
 
       - name: Check shell scripts
         run: bash -n install.sh uninstall.sh
+
+  gtk-navigation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GTK4 and virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-4.0 xvfb xauth
+      - name: Exercise GTK navigation
+        run: xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -p test_ibm_gtk_navigation.py -v

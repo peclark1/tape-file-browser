@@ -1,0 +1,350 @@
+[
+  {
+    "pattern": "QFILEIML",
+    "description": "IML bootstrap",
+    "confidence": "documented",
+    "source": "IBM SC41-9993-02, Appendix A (V2R3, Nov 1993); exact legacy label also observed on V1R1."
+  },
+  {
+    "pattern": "QFILEMCD",
+    "description": "Licensed Internal Code",
+    "confidence": "documented",
+    "source": "IBM SC41-9993-02, Appendix A (V2R3, Nov 1993); exact legacy label also observed on V1R1."
+  },
+  {
+    "pattern": "QFILEIPL",
+    "description": "Installation code (IPL)",
+    "confidence": "documented",
+    "source": "IBM SC41-9993-02, Appendix A (V2R3, Nov 1993); exact legacy label also observed on V1R1."
+  },
+  {
+    "pattern": "QFILEIN",
+    "description": "Installation code",
+    "confidence": "documented",
+    "source": "IBM SC41-9993-02, Appendix A (V2R3, Nov 1993); exact legacy label also observed on V1R1."
+  },
+  {
+    "pattern": "QFILEUPR",
+    "description": "User profiles",
+    "confidence": "documented",
+    "source": "IBM SC41-0036-02, Basic Backup and Recovery Guide; exact label."
+  },
+  {
+    "pattern": "QFILEIOC",
+    "description": "Device configuration",
+    "confidence": "documented",
+    "source": "IBM SC41-9993-02, Appendix A (V2R3, Nov 1993); exact legacy label also observed on V1R1."
+  },
+  {
+    "pattern": "QFILE",
+    "description": "System save-support data (exact role unresolved)",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QSYS",
+    "description": "OS/400 system library",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QGPL.L2924",
+    "description": "General-purpose library \u2014 English MRI",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QUSRSYS.L2924",
+    "description": "User system library \u2014 English MRI",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QSS1.L2924.A0[012]",
+    "description": "OS/400 base system \u2014 English MRI",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728CB1.A0[01]",
+    "description": "COBOL/400 (QLBL) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QCB1.L2924.A0[01]",
+    "description": "COBOL/400 (QLBL) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728CB1.B0[01]",
+    "description": "COBOL/400 (#COBLIB; System/36 support) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QCB1.L2924.B0[01]",
+    "description": "COBOL/400 (#COBLIB; System/36 support) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728CB1.C0[01]",
+    "description": "COBOL/400 (QCBL) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QCB1.L2924.C0[01]",
+    "description": "COBOL/400 (QCBL) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728DCT.A0[01]",
+    "description": "Language dictionaries (QDCT)",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728DS1.A0[01]",
+    "description": "Business Graphics Utility (QBGU) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QDS1.L2924.A0[01]",
+    "description": "Business Graphics Utility (QBGU) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728PC1.A0[01]",
+    "description": "PC Support (QIWS) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QPC1.L2924.A0[01]",
+    "description": "PC Support (QIWS) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728PC1.B0[01]",
+    "description": "PC Support (QIWSFS) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QPC1.L2924.B0[01]",
+    "description": "PC Support (QIWSFS) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728PC1.B02",
+    "description": "PC Support \u2014 folder data (QDOC)",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QPC1.L2924.B02",
+    "description": "PC Support \u2014 English folder data (QDOC)",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728PC1.C0[01]",
+    "description": "PC Support (QIWSFD) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QPC1.L2924.C0[01]",
+    "description": "PC Support (QIWSFD) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728PC1.C02",
+    "description": "PC Support \u2014 folder data (QDOC)",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QPC1.L2924.C02",
+    "description": "PC Support \u2014 English folder data (QDOC)",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728PW1.A0[01]",
+    "description": "Application Development Tools (QPDA) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QPW1.L2924.A0[01]",
+    "description": "Application Development Tools (QPDA) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728QU1.A0[01]",
+    "description": "Query/400 (QQRYLIB) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QQU1.L2924.A0[01]",
+    "description": "Query/400 (QQRYLIB) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728RG1.A0[01]",
+    "description": "RPG/400 (QRPG) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QRG1.L2924.A0[01]",
+    "description": "RPG/400 (QRPG) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728RG1.B0[01]",
+    "description": "RPG/400 (#RPGLIB; System/36 support) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QRG1.L2924.B0[01]",
+    "description": "RPG/400 (#RPGLIB; System/36 support) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728SS1.B0[01]",
+    "description": "OS/400 extended base graphics (QGDDM) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728SS1.B0[23]",
+    "description": "OS/400 extended base support (QQALIB) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728SS1.C0[01]",
+    "description": "OS/400 online help (QHLPSYS) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728SS1.D0[01]",
+    "description": "OS/400 online education (QSDE) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728SS1.E0[01]",
+    "description": "OS/400 S/36 and S/38 migration (QMGU) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728SS1.G0[01]",
+    "description": "OS/400 System/38 environment (QSYS38) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728SS1.F0[0-9]",
+    "description": "OS/400 System/36 environment \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728SS1.F1[01]",
+    "description": "OS/400 System/36 environment \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QSS1.L2924.B0[01]",
+    "description": "OS/400 extended base graphics (QGDDM) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QSS1.L2924.B0[23]",
+    "description": "OS/400 extended base support (QQALIB) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QSS1.L2924.C0[01]",
+    "description": "OS/400 online help (QHLPSYS) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QSS1.L2924.D0[01]",
+    "description": "OS/400 online education (QSDE) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QSS1.L2924.E0[01]",
+    "description": "OS/400 S/36 and S/38 migration (QMGU) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QSS1.L2924.G0[01]",
+    "description": "OS/400 System/38 environment (QSYS38) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QSS1.L2924.F0[0-9]",
+    "description": "OS/400 System/36 environment \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QSS1.L2924.F1[01]",
+    "description": "OS/400 System/36 environment \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QSS1.L2924.B04",
+    "description": "OS/400 base option \u2014 folder/profile data (QDOC)",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "Q5728WP1.A0[01]",
+    "description": "AS/400 Office (QOFC) \u2014 program side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QWP1.L2924.A0[01]",
+    "description": "AS/400 Office (QOFC) \u2014 English MRI side",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  },
+  {
+    "pattern": "QWP1.L2924.A02",
+    "description": "AS/400 Office \u2014 English folder/profile data (QDOC)",
+    "confidence": "inferred",
+    "source": "V1R1 distribution catalog and CP037 library/object-name evidence; product IDs in REDP0042; V2R3 analogues in SC41-9993-02 Appendix A; option names and language 2924 in SC41-9878-00. Exact internal format not decoded."
+  }
+]
